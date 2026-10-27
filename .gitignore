@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# Environnement
+.env
+
+# MLflow
+mlruns/
+mlartifacts/
+
+# Frontend
+node_modules/
+frontend/build/
+frontend/dist/
+
+# Modèles lourds (gérés plus tard)
+*.onnx
+*.h5
+*.keras
+*.pt
+
+# OS / éditeurs
+.DS_Store
+Thumbs.db
+.vscode/
