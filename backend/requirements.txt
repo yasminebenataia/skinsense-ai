@@ -1,0 +1,16 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+sqlalchemy>=2.0
+psycopg2-binary>=2.9
+pydantic[email]>=2.7
+pydantic-settings>=2.3
+PyJWT>=2.8
+bcrypt>=4.1
+python-multipart>=0.0.9
+pillow>=10.3
+numpy>=1.26
+# --- Modèle CNN (décommenter selon ton framework) ---
+# tensorflow>=2.16
+# --- Tests ---
+pytest>=8.0
+httpx>=0.27
