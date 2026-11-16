@@ -1,11 +1,7 @@
-
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: "http://127.0.0.1:8000",
-  headers: {
-    "Content-Type": "application/json",
-  },
+  baseURL: import.meta.env.VITE_API_URL || "http://127.0.0.1:8000",
 });
 
 // Ajouter automatiquement le token JWT
@@ -28,9 +24,7 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      console.error(
-        "Erreur 401 : token absent, invalide ou expiré."
-      );
+      console.error("Erreur 401 : token absent, invalide ou expiré.");
     }
 
     return Promise.reject(error);

@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Heart, ChevronDown, RotateCcw, SlidersHorizontal, CheckCircle2, Info, Droplet, Banknote } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useAnalysis } from "../context/AnalysisContext";
-import { loadFavorites, toggleFavorite } from "../services/favorites";
+import { loadFavorites, fetchFavorites, toggleFavorite } from "../services/favorites";
 import { pct, levelLabel, levelClass } from "../utils/format";
 import Ring from "../components/Ring";
 
@@ -53,7 +53,25 @@ function ProductCard({ p, rank, isFav, onFav }) {
 export default function Results() {
   const { user } = useAuth();
   const { result } = useAnalysis();
-  const [favs, setFavs] = useState(loadFavorites(user.email));
+  const [favs, setFavs] = useState(loadFavorites(user.email)); // cache, affiché tout de suite
+
+  // Charge les favoris enregistrés en base (source de vérité)
+  useEffect(() => {
+    let alive = true;
+    fetchFavorites(user.email).then((f) => alive && setFavs(f));
+    return () => {
+      alive = false;
+    };
+  }, [user.email]);
+
+  const handleFav = async (id) => {
+    setFavs((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id])); // réponse immédiate
+    try {
+      setFavs(await toggleFavorite(user.email, id));
+    } catch {
+      setFavs(await fetchFavorites(user.email)); // échec : on revient à l'état du serveur
+    }
+  };
 
   if (!result) return <Navigate to="/camera" replace />;
 
@@ -96,7 +114,7 @@ export default function Results() {
 
       <motion.h2 variants={item} className="section-h">Produits recommandés</motion.h2>
       {result.recommendations.map((p, i) => (
-        <ProductCard key={p.id} p={p} rank={i} isFav={favs.includes(p.id)} onFav={() => setFavs(toggleFavorite(user.email, p.id))} />
+        <ProductCard key={p.id} p={p} rank={i} isFav={favs.includes(p.id)} onFav={() => handleFav(p.id)} />
       ))}
 
       <motion.div variants={item} className="row">

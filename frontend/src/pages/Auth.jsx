@@ -1,14 +1,27 @@
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Sparkles, Mail, Lock, User, Eye, EyeOff, ScanFace, SlidersHorizontal, ShoppingBag, Loader2 } from "lucide-react";
+import { Sparkles, Mail, Lock, User, Eye, EyeOff, ShieldCheck, Loader2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
-const FEATURES = [
-  { icon: ScanFace, title: "Analyse par IA", text: "Type de peau et caractéristiques visibles à partir de vos photos." },
-  { icon: SlidersHorizontal, title: "Vos préférences", text: "Texture, budget et sensibilités pris en compte." },
-  { icon: ShoppingBag, title: "Produits ciblés", text: "Une sélection personnalisée avec explication." },
+const STEPS = [
+  { title: "Indiquez vos préférences", text: "Objectif, texture, budget et sensibilités." },
+  { title: "Prenez quelques photos", text: "De 1 à 5 clichés, de face et de profil." },
+  { title: "Recevez votre routine", text: "Type de peau, caractéristiques visibles et produits expliqués." },
 ];
+
+function Input({ id, label, icon: Icon, hint, children }) {
+  return (
+    <div className="form-group">
+      <label htmlFor={id}>{label}</label>
+      <div className="field">
+        <Icon size={18} />
+        {children}
+      </div>
+      {hint && <p className="form-hint">{hint}</p>}
+    </div>
+  );
+}
 
 export default function Auth() {
   const [isRegister, setIsRegister] = useState(false);
@@ -55,55 +68,81 @@ export default function Auth() {
 
   return (
     <div className="auth-page">
-      <div className="bg-blobs" aria-hidden="true"><i /><i /><i /></div>
+      <motion.section className="auth-hero" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6 }}>
+        <div className="brand">
+          <span className="brand-icon"><Sparkles size={16} /></span>
+          <span>SkinSense <b>AI</b></span>
+        </div>
 
-      <motion.section className="auth-hero" initial={{ opacity: 0, x: -30 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.6 }}>
-        <div className="brand light"><span className="brand-icon"><Sparkles size={18} /></span>SkinSense <b>AI</b></div>
-        <h1>Votre peau, <span className="grad">analysée par l'IA</span></h1>
-        <p className="hero-sub">Prenez quelques photos, indiquez vos préférences et recevez une routine cosmétique personnalisée.</p>
-        <ul className="features">
-          {FEATURES.map(({ icon: Icon, title, text }, i) => (
-            <motion.li key={title} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + i * 0.15 }}>
-              <span className="feat-icon"><Icon size={20} /></span>
-              <div><strong>{title}</strong><span>{text}</span></div>
-            </motion.li>
-          ))}
-        </ul>
+        <div className="auth-hero-body">
+          <h1>Comprendre votre peau, <span className="grad">simplement.</span></h1>
+          <p className="hero-sub">
+            Quelques photos et vos préférences suffisent pour obtenir une analyse claire et une routine cosmétique adaptée.
+          </p>
+          <ol className="auth-steps">
+            {STEPS.map(({ title, text }, i) => (
+              <li key={title}>
+                <span className="num">{i + 1}</span>
+                <div><strong>{title}</strong><span>{text}</span></div>
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        <p className="auth-note">
+        
+         
+        </p>
       </motion.section>
 
-      <motion.section className="auth-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.1 }}>
+      <motion.section className="auth-panel" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.1 }}>
         <div className="card auth-card">
-          <div className="segmented">
-            <button type="button" className={!isRegister ? "on" : ""} onClick={() => switchTab(false)}>Connexion</button>
-            <button type="button" className={isRegister ? "on" : ""} onClick={() => switchTab(true)}>Inscription</button>
+          <div className="segmented" role="tablist">
+            <button type="button" role="tab" aria-selected={!isRegister} className={!isRegister ? "on" : ""} onClick={() => switchTab(false)}>Connexion</button>
+            <button type="button" role="tab" aria-selected={isRegister} className={isRegister ? "on" : ""} onClick={() => switchTab(true)}>Inscription</button>
           </div>
+
           <h2>{isRegister ? "Créer votre compte" : "Content de vous revoir"}</h2>
-          {success && (
-            <motion.p className="success" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              {success}
-            </motion.p>
-          )}
-          <form onSubmit={handleSubmit}>
+          <p className="auth-sub">
+            {isRegister ? "Quelques secondes suffisent pour commencer." : "Connectez-vous pour reprendre votre analyse."}
+          </p>
+
+          {success && <p className="success" role="status">{success}</p>}
+
+          <form onSubmit={handleSubmit} noValidate={false}>
             {isRegister && (
-              <div className="field"><User size={18} />
-                <input name="name" placeholder="Nom" value={form.name} onChange={handleChange} required />
-              </div>
+              <Input id="auth-name" label="Nom" icon={User}>
+                <input id="auth-name" name="name" placeholder="Votre prénom ou nom" autoComplete="name"
+                  value={form.name} onChange={handleChange} required />
+              </Input>
             )}
-            <div className="field"><Mail size={18} />
-              <input name="email" type="email" placeholder="Email" value={form.email} onChange={handleChange} required />
-            </div>
-            <div className="field"><Lock size={18} />
-              <input name="password" type={showPwd ? "text" : "password"} placeholder="Mot de passe (6 caractères min.)"
+            <Input id="auth-email" label="Adresse e-mail" icon={Mail}>
+              <input id="auth-email" name="email" type="email" placeholder="vous@exemple.com" autoComplete="email"
+                value={form.email} onChange={handleChange} required />
+            </Input>
+            <Input id="auth-password" label="Mot de passe" icon={Lock} hint={isRegister ? "6 caractères minimum." : undefined}>
+              <input id="auth-password" name="password" type={showPwd ? "text" : "password"} placeholder="••••••••"
+                autoComplete={isRegister ? "new-password" : "current-password"}
                 value={form.password} onChange={handleChange} required minLength={6} />
-              <button type="button" className="eye" onClick={() => setShowPwd(!showPwd)} aria-label="Afficher le mot de passe">
+              <button type="button" className="eye" onClick={() => setShowPwd(!showPwd)}
+                aria-label={showPwd ? "Masquer le mot de passe" : "Afficher le mot de passe"}>
                 {showPwd ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
-            </div>
-            {error && <motion.p className="error" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>{error}</motion.p>}
+            </Input>
+
+            {error && <p className="error" role="alert">{error}</p>}
+
             <button className="btn big" type="submit" disabled={loading}>
               {loading ? <Loader2 className="spin" size={18} /> : isRegister ? "Créer mon compte" : "Se connecter"}
             </button>
           </form>
+
+          <p className="auth-switch">
+            {isRegister ? "Déjà inscrit ? " : "Pas encore de compte ? "}
+            <button type="button" onClick={() => switchTab(!isRegister)}>
+              {isRegister ? "Se connecter" : "Créer un compte"}
+            </button>
+          </p>
         </div>
       </motion.section>
     </div>
