@@ -27,3 +27,8 @@ frontend/dist/
 Thumbs.db
 .vscode/
 *.pth
+
+venv/
+*.db
+backend/uploads/
+*.bak
