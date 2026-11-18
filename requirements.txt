@@ -1,0 +1,14 @@
+# Environnement Deep Learning / MLOps (src/)
+torch
+torchvision
+timm
+mlflow
+scikit-learn
+pandas
+numpy
+matplotlib
+pyyaml
+pillow
+onnx
+onnxruntime
+dvc

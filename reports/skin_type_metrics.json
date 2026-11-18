@@ -1,0 +1,22 @@
+{
+  "arch": "efficientnet_b0",
+  "run_id": "c588e5f8a4d24cc18d4e39660a06c29a",
+  "params_M": 4.01,
+  "val_f1_best": 0.5666666666666668,
+  "val_loss_best": 1.9516721963882446,
+  "best_epoch": "12",
+  "test_loss": 2.1697630882263184,
+  "test_accuracy": 0.4117647058823529,
+  "test_f1_macro": 0.38827838827838823,
+  "test_precision_macro": 0.42857142857142855,
+  "test_recall_macro": 0.39999999999999997,
+  "train_time_s": 450.6140100955963,
+  "latency_ms_cpu": 61.1142399997334,
+  "mean_confidence_test": 0.7817001938819885,
+  "test_f1_dry": 0.3076923076923077,
+  "test_recall_dry": 0.3333333333333333,
+  "test_f1_normal": 0.2857142857142857,
+  "test_recall_normal": 0.2,
+  "test_f1_oily": 0.5714285714285714,
+  "test_recall_oily": 0.6666666666666666
+}

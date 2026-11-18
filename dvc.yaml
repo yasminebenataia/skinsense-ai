@@ -1,0 +1,40 @@
+# Pipeline reproductible : dvc repro  (entraîne les architectures, journalise dans MLflow)
+# NB : data/raw est déjà suivi par data/raw.dvc (dépendance) ; data/processed.dvc reste inchangé.
+stages:
+  train_skin_type:
+    cmd: python -m src.models.train --task skin_type --arch all
+    deps:
+      - data/raw
+      - src/data/dataset.py
+      - src/models/architecture.py
+      - src/models/train.py
+      - src/utils/gradcam.py
+    params:
+      - seed
+      - data
+      - train.skin_type
+      - archs.skin_type
+    outs:
+      - reports/splits/skin_type_splits.csv
+    metrics:
+      - reports/skin_type_metrics.json:
+          cache: false
+
+  train_skin_problem:
+    cmd: python -m src.models.train --task skin_problem --arch all
+    deps:
+      - data/raw
+      - src/data/dataset.py
+      - src/models/architecture.py
+      - src/models/train.py
+      - src/utils/gradcam.py
+    params:
+      - seed
+      - data
+      - train.skin_problem
+      - archs.skin_problem
+    outs:
+      - reports/splits/skin_problem_splits.csv
+    metrics:
+      - reports/skin_problem_metrics.json:
+          cache: false

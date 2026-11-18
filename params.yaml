@@ -1,0 +1,52 @@
+# Paramètres des entraînements (lus par src/models/train.py et suivis par DVC)
+seed: 42
+
+data:
+  # Dossiers contenant les sous-dossiers de classes (à adapter à ta machine, ou utiliser --data-dir)
+  dirs:
+    skin_type: data/raw/skin_type
+    skin_problem: data/raw/skin_problem
+  batch_size: 32
+  num_workers: 0          # 0 = sûr sous Windows ; 2 ou 4 sur Kaggle / Linux
+  deduplicate:
+    skin_type: true       # comme le notebook 02
+    skin_problem: true    # NOUVEAU : le notebook 03 ne dédoublonnait pas
+  dedup_threshold: 2      # distance dHash <= 2 bits : quasi-identiques
+  group_threshold: null   # ex. 8 : split par groupes de quasi-doublons (anti-fuite renforcé)
+
+train:
+  skin_type:              # recette du notebook 02
+    epochs_head: 3
+    epochs_ft: 20
+    lr_head: 1.0e-3
+    lr_backbone: 1.0e-4
+    lr_scratch: 1.0e-3    # baseline simple_cnn (from scratch)
+    head_lr_mult: 5
+    weight_decay: 1.0e-2
+    label_smoothing: 0.1
+    patience: 6
+    drop_rate: 0.3
+    augment: true
+    tta: true
+  skin_problem:           # recette du notebook 03 + augmentation (NOUVEAU)
+    epochs_head: 0
+    epochs_ft: 20
+    lr_head: 1.0e-4
+    lr_backbone: 1.0e-4
+    lr_scratch: 1.0e-3
+    head_lr_mult: 1
+    weight_decay: 1.0e-4
+    label_smoothing: 0.0
+    patience: 5
+    drop_rate: 0.0
+    augment: true
+    tta: false
+
+# Architectures comparées (la 1re est la baseline from scratch)
+archs:
+  skin_type: [simple_cnn, mobilenetv3_large_100, efficientnet_b0, resnet50, convnext_tiny]
+  skin_problem: [simple_cnn, mobilenetv3_large_100, efficientnet_b0, efficientnet_b2, convnext_tiny]
+
+mlflow:
+  tracking_uri: sqlite:///mlflow.db
+  experiment_prefix: skinsense
