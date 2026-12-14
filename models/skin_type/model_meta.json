@@ -1,0 +1,32 @@
+{
+  "task": "skin_type",
+  "arch": "convnext_tiny",
+  "classes": [
+    "dry",
+    "normal",
+    "oily"
+  ],
+  "img_size": 224,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "tta_horizontal_flip": true,
+  "input_name": "input",
+  "metrics": {
+    "test_accuracy": 0.8194444444444444,
+    "test_f1_macro": 0.8027663244131835,
+    "latency_ms_onnx_cpu": 26.224794149993613
+  },
+  "mlflow_run_id": "a106797872814b8caa6354447831134f",
+  "git_commit": "a83128a95d9c74cf41c35e401000cbc6705bac05",
+  "dvc_data_version": "6ceec93c0eef464372554473507555db.dir",
+  "created_at": "2026-12-13T18:59:41+00:00",
+  "model_version": "local"
+}

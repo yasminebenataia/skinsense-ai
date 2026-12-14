@@ -1,18 +1,190 @@
+# SkinSense AI — pile MLOps locale (environnement DEV par défaut)
+#
+#   docker compose up -d                                   # API + MLflow + monitoring + Prefect + registry
+#   docker compose --profile pipeline up -d prefect-worker # flows planifiés (drift, CT, réentraînement)
+#   docker compose --profile train run --rm trainer        # `dvc repro` dans l'image d'entraînement
+#   docker compose --profile storage up -d minio           # remote DVC S3-compatible
+#
+# Staging / prod : docker compose -p skinsense-staging -f docker-compose.yml -f docker-compose.staging.yml up -d
+#
+# URLs : API http://localhost:8000/docs · MLflow :5000 · Prefect :4200 · Grafana :3000 (admin/admin)
+#        Prometheus :9090 · Alertmanager :9093 · Pushgateway :9091 · Registry Docker :5001 · MinIO :9001
+
+x-train-image: &train-image
+  image: ${REGISTRY:-localhost:5001}/skinsense-train:${TRAIN_TAG:-latest}
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.train
+
 services:
+  # --------------------------------------------------------------------------- données & MLflow
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: skinsense
-      POSTGRES_PASSWORD: skinsense
+      POSTGRES_USER: ${POSTGRES_USER:-skinsense}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skinsense}
       POSTGRES_DB: skinsense
     volumes:
       - pgdata:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    ports: ["5432:5432"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U skinsense"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-skinsense}"]
       interval: 5s
       retries: 10
+    restart: unless-stopped
+
+  mlflow:
+    image: ${REGISTRY:-localhost:5001}/skinsense-mlflow:${MLFLOW_TAG:-latest}
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.mlflow
+    environment:
+      MLFLOW_BACKEND_STORE_URI: postgresql+psycopg2://${POSTGRES_USER:-skinsense}:${POSTGRES_PASSWORD:-skinsense}@db:5432/mlflow
+      MLFLOW_ARTIFACTS_DESTINATION: /mlflow/artifacts
+    volumes:
+      - mlflow_artifacts:/mlflow/artifacts
+    ports: ["5000:5000"]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------------- inférence
+  api:
+    image: ${REGISTRY:-localhost:5001}/skinsense-api:${API_TAG:-latest}
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
+    env_file: [configs/environments/dev.env]
+    environment:
+      APP_ENV: ${APP_ENV:-dev}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+    volumes:
+      - ./models/serving:/app/models/serving:ro   # modèle servi (rechargement à chaud /admin/reload)
+      - api_logs:/app/logs                         # journal des prédictions -> drift
+    ports: ["${API_PORT:-8000}:8000"]
+    deploy:
+      resources:
+        limits: {cpus: "2", memory: 1G}
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------------------- monitoring
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./configs/prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    ports: ["9090:9090"]
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command: [--config.file=/etc/alertmanager/alertmanager.yml]
+    volumes:
+      - ./configs/alertmanager:/etc/alertmanager:ro
+    ports: ["9093:9093"]
+    restart: unless-stopped
+
+  pushgateway:
+    image: prom/pushgateway:v1.11.1
+    ports: ["9091:9091"]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/skinsense.json
+    volumes:
+      - ./configs/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./configs/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+  # ----------------------------------------------------------------------------- orchestration
+  prefect-server:
+    image: prefecthq/prefect:3.9.8-python3.12
+    command: prefect server start --host 0.0.0.0 --port 4200
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://${POSTGRES_USER:-skinsense}:${POSTGRES_PASSWORD:-skinsense}@db:5432/prefect
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+      PREFECT_UI_API_URL: http://localhost:4200/api
+    ports: ["4200:4200"]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+
+  prefect-worker:   # exécute les flows planifiés (serve) : drift quotidien, CT, réentraînement
+    <<: *train-image
+    profiles: [pipeline]
+    entrypoint: ["/usr/local/bin/train-entrypoint.sh"]
+    command: ["python", "-m", "src.pipelines.serve"]
+    env_file: [configs/environments/dev.env]
+    environment:
+      PREFECT_API_URL: http://prefect-server:4200/api
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      PUSHGATEWAY_URL: http://pushgateway:9091
+      API_URL: http://api:8000
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      PREDICTION_LOG: /app/logs/predictions.jsonl
+      DVC_PULL: ${DVC_PULL:-false}
+    volumes:
+      - .:/app
+      - api_logs:/app/logs
+    depends_on: [prefect-server, mlflow]
+    restart: unless-stopped
+
+  trainer:          # `docker compose --profile train run --rm trainer [cmd]`
+    <<: *train-image
+    profiles: [train]
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      DVC_PULL: ${DVC_PULL:-false}
+      DVC_REMOTE_URL: ${DVC_REMOTE_URL:-}
+      DVC_REMOTE_ENDPOINT: ${DVC_REMOTE_ENDPOINT:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    volumes:
+      - .:/app
+    depends_on: [mlflow]
+    deploy:
+      resources:
+        limits: {memory: 8G}
+
+  # --------------------------------------------------------------------- registry & stockage
+  registry:         # registry Docker privé : docker push localhost:5001/skinsense-api:<tag>
+    image: registry:2
+    ports: ["5001:5000"]
+    volumes:
+      - registry_data:/var/lib/registry
+    restart: unless-stopped
+
+  minio:            # remote DVC S3-compatible (bucket skinsense-dvc)
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    profiles: [storage]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - minio_data:/data
+    ports: ["9000:9000", "9001:9001"]
 
 volumes:
   pgdata:
+  mlflow_artifacts:
+  api_logs:
+  prometheus_data:
+  grafana_data:
+  registry_data:
+  minio_data:

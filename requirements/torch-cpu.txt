@@ -1,0 +1,4 @@
+# PyTorch CPU (Docker d'entraînement, CI). Sur poste GPU : voir requirements.txt (CUDA 12.4).
+--index-url https://download.pytorch.org/whl/cpu
+torch==2.6.0
+torchvision==0.21.0

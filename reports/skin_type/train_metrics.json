@@ -1,0 +1,9 @@
+{
+  "val_f1_best": 0.8805815768930523,
+  "test_accuracy": 0.8194444444444444,
+  "test_f1_macro": 0.8027663244131835,
+  "latency_ms_cpu": 33.24619155000619,
+  "params_M": 27.82,
+  "train_time_s": 402.36327290534973,
+  "best_arch": "convnext_tiny"
+}

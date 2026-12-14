@@ -1,10 +1,10 @@
-# À FUSIONNER dans le docker-compose.yml de la racine (garde ton service frontend existant).
+# À fusionner dans le docker-compose.yml de la racine.
 services:
   db:
     image: postgres:16
     environment:
       POSTGRES_USER: skinsense
-      POSTGRES_PASSWORD: skinsense
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: skinsense
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -18,9 +18,10 @@ services:
   backend:
     build: ./backend
     environment:
-      DATABASE_URL: postgresql+psycopg2://skinsense:skinsense@db:5432/skinsense
-      SECRET_KEY: change-moi-en-prod
-      CORS_ORIGINS: http://localhost:5173
+      DATABASE_URL: postgresql+psycopg2://skinsense:${POSTGRES_PASSWORD}@db:5432/skinsense
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      MODEL_VERSION: ${MODEL_VERSION:-local}
     ports:
       - "8000:8000"
     depends_on:
@@ -28,7 +29,7 @@ services:
         condition: service_healthy
     volumes:
       - ./backend/uploads:/app/uploads
-      - ./backend/models:/app/models
+      - ./backend/models:/app/models:ro
 
 volumes:
   pgdata:

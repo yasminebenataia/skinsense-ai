@@ -1,0 +1,16 @@
+{
+  "test_accuracy": 0.8194444444444444,
+  "test_f1_macro": 0.8027663244131835,
+  "test_precision_macro": 0.8388888888888889,
+  "test_recall_macro": 0.7964962263207878,
+  "test_mean_confidence": 0.8314993381500244,
+  "onnx_max_abs_logit_error": 1.0013580322265625e-05,
+  "onnx_prediction_agreement": 1.0,
+  "onnx_accuracy": 0.8194444444444444,
+  "latency_ms_onnx_cpu": 26.224794149993613,
+  "n_test": 72,
+  "test_f1_dry": 0.7096774193548387,
+  "test_f1_normal": 0.8771929824561403,
+  "test_f1_oily": 0.8214285714285714,
+  "onnx_parity_ok": true
+}

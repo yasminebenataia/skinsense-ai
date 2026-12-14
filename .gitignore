@@ -2,33 +2,60 @@
 __pycache__/
 *.pyc
 .venv/
+venv/
 .ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
 
-# Environnement
+# Environnement / secrets (jamais commités)
 .env
+.env.*
+!.env.example
+.dvc/config.local
 
-# MLflow
+# MLflow (local)
 mlruns/
 mlartifacts/
+*.db
 
 # Frontend
 node_modules/
 frontend/build/
 frontend/dist/
 
-# Modèles lourds (gérés plus tard)
+# Modèles : versionnés par DVC (sorties de dvc.yaml), pas par Git
 *.onnx
 *.h5
 *.keras
 *.pt
+*.pth
+!backend/models.dvc
+models/serving/*
+!models/serving/.gitkeep
+models/*/candidates/
+
+# Données : versionnées par DVC
+/data/raw
+/data/processed
+/data/incoming
+/data/sample
+
+# Sorties générées
+logs/
+reports/monitoring/
+reports/release_validation.json
+reports/splits/
+reports/leakage_*.json
+exports/
+.deploy/
 
 # OS / éditeurs
 .DS_Store
 Thumbs.db
 .vscode/
-*.pth
-
-venv/
-*.db
+.idea/
 backend/uploads/
 *.bak

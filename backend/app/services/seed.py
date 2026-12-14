@@ -1,48 +1,136 @@
-from sqlalchemy import func, select
+import csv
+import hashlib
+from pathlib import Path
+
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..models import Product
 
-# Catalogue FICTIF d'exemple : à remplacer par un vrai catalogue (CSV importé ici).
-CATALOG = [
-    dict(id="p1", name="Gel nettoyant purifiant", category="Nettoyant", texture="gel", price=18,
-         targets=["imperfections", "texture"], skin_types=["oily"], goals=["imperfections", "routine"],
-         fragrance_free=True, ingredients=["Acide salicylique", "Glycérine", "Zinc PCA"],
-         description="Nettoie en douceur et aide à limiter l'aspect brillant et les imperfections visibles."),
-    dict(id="p2", name="Mousse nettoyante douce", category="Nettoyant", texture="fluide", price=22,
-         targets=["rougeurs"], skin_types=["all"], goals=["routine", "hydratation"],
-         fragrance_free=True, ingredients=["Aloe vera", "Glycérine", "Panthénol"],
-         description="Formule douce sans parfum, adaptée aux peaux qui rougissent facilement."),
-    dict(id="p3", name="Crème hydratante riche", category="Hydratant", texture="creme", price=35,
-         targets=["secheresse"], skin_types=["dry"], goals=["hydratation"],
-         fragrance_free=False, ingredients=["Beurre de karité", "Céramides", "Parfum"],
-         description="Hydratation intense pour les peaux sèches."),
-    dict(id="p4", name="Gel-crème hydratant léger", category="Hydratant", texture="gel", price=28,
-         targets=["secheresse", "imperfections"], skin_types=["oily", "normal"], goals=["hydratation", "imperfections"],
-         fragrance_free=True, ingredients=["Acide hyaluronique", "Niacinamide", "Glycérine"],
-         description="Hydrate sans effet gras, texture légère."),
-    dict(id="p5", name="Sérum niacinamide 10 %", category="Sérum", texture="fluide", price=38,
-         targets=["imperfections", "texture", "pigmentation"], skin_types=["all"], goals=["imperfections", "teint"],
-         fragrance_free=True, ingredients=["Niacinamide", "Zinc PCA", "Acide hyaluronique"],
-         description="Cible les imperfections visibles et l'irrégularité de la texture."),
-    dict(id="p6", name="Sérum éclat vitamine C", category="Sérum", texture="fluide", price=52,
-         targets=["pigmentation"], skin_types=["all"], goals=["teint"],
-         fragrance_free=False, ingredients=["Vitamine C", "Vitamine E", "Parfum"],
-         description="Aide à uniformiser l'apparence du teint."),
-    dict(id="p7", name="Fluide solaire SPF 50", category="Protection solaire", texture="fluide", price=30,
-         targets=["pigmentation", "rougeurs"], skin_types=["all"], goals=["teint", "routine"],
-         fragrance_free=True, ingredients=["Filtres UVA/UVB", "Vitamine E"],
-         description="Protection UV quotidienne, fini léger non gras."),
-    dict(id="p8", name="Crème apaisante", category="Hydratant", texture="creme", price=25,
-         targets=["rougeurs"], skin_types=["all"], goals=["hydratation", "routine"],
-         fragrance_free=True, ingredients=["Centella asiatica", "Panthénol", "Céramides"],
-         description="Apaise les zones rouges et renforce la barrière cutanée."),
-]
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = BACKEND_DIR.parent
+CSV_PATH = PROJECT_ROOT / "data" / "mhs-bloom-neutral-products.csv"
+
+CATEGORY_MAP = {
+    "cleanser": "Nettoyant", "micellar-cleanser": "Nettoyant", "cleansing": "Nettoyant",
+    "moisturizer": "Hydratant", "cream": "Hydratant", "balm": "Hydratant",
+    "serum": "Sérum", "sunscreen": "Protection solaire", "eye-care": "Soin",
+    "lip-care": "Soin", "blemish-care": "Sérum", "hair-care": "Soin",
+}
+
+TEXTURE_MAP = {
+    "gel": "gel", "cream": "creme", "crème": "creme", "balm": "creme",
+    "liquid": "fluide", "lotion": "fluide", "serum": "fluide",
+    "oil": "fluide", "foam": "fluide", "mist": "fluide",
+}
+
+PRICE_MAP = {"low": 15.0, "mid": 30.0, "premium": 55.0, "high": 75.0}
+
+
+def _product_id(row: dict) -> str:
+    source = "|".join((row.get("product_name", ""), row.get("brand_en", ""), row.get("size", "")))
+    return "p-" + hashlib.sha1(source.encode("utf-8")).hexdigest()[:12]
+
+
+def _csv_products() -> list[dict]:
+    if not CSV_PATH.is_file():
+        return []
+
+    products = []
+    with CSV_PATH.open("r", encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            raw_category = (row.get("category") or "").strip().lower()
+            raw_texture = (row.get("texture") or "").strip().lower()
+            concerns = [(part.strip().lower()) for part in (row.get("concerns_addressed") or "").split(";") if part.strip()]
+            ingredients = [(part.strip()) for part in (row.get("key_ingredients") or "").split(";") if part.strip()]
+            skin_description = (row.get("skin_type") or "").lower()
+
+            targets = set()
+            if any(word in concerns for word in ("blemishes", "oiliness", "post-blemish-marks", "blackheads", "enlarged-pores")):
+                targets.add("imperfections")
+            if any(word in concerns for word in ("redness", "sensitivity", "irritation", "uneven-tone")):
+                targets.add("rougeurs")
+            if any(word in concerns for word in ("dark-spots", "uneven-tone", "dullness", "post-blemish-marks")):
+                targets.add("pigmentation")
+            if any(word in concerns for word in ("dryness", "dehydration", "itching")):
+                targets.add("secheresse")
+
+            skin_types = set()
+            if "dry" in skin_description:
+                skin_types.add("dry")
+            if "oily" in skin_description:
+                skin_types.add("oily")
+            if "normal" in skin_description:
+                skin_types.add("normal")
+            if not skin_types or "all" in skin_description:
+                skin_types.add("all")
+
+            goals = set()
+            for target in targets:
+                if target == "imperfections":
+                    goals.update(("imperfections", "routine"))
+                elif target == "rougeurs":
+                    goals.update(("routine", "hydratation"))
+                elif target == "pigmentation":
+                    goals.update(("teint", "routine"))
+                elif target == "secheresse":
+                    goals.add("hydratation")
+
+            name = (row.get("product_name") or "Produit cosmétique").strip()
+            brand = (row.get("brand_en") or "").strip()
+            category = CATEGORY_MAP.get(raw_category, "Soin")
+            texture = TEXTURE_MAP.get(raw_texture, "fluide")
+            price = PRICE_MAP.get((row.get("price_band") or "mid").strip().lower(), 30.0)
+            description = " | ".join(part for part in (
+                brand,
+                (row.get("line") or "").strip(),
+                (row.get("skin_type") or "").strip(),
+            ) if part)
+
+            products.append(dict(
+                id=_product_id(row),
+                name=name,
+                category=category,
+                texture=texture,
+                price=price,
+                targets=list(sorted(targets)),
+                skin_types=list(sorted(skin_types)),
+                goals=list(sorted(goals)),
+                fragrance_free=(row.get("fragrance") or "").strip().lower() in ("fragrance-free", "sans parfum", "none", "free"),
+                ingredients=ingredients,
+                description=description,
+            ))
+
+    return products
 
 
 def seed_products(db: Session) -> int:
-    if db.scalar(select(func.count()).select_from(Product)):
+    """Synchronize the database catalogue with the MHS Bloom CSV."""
+    catalog = _csv_products()
+    if not catalog:
         return 0
-    db.add_all(Product(**p) for p in CATALOG)
+
+    existing = {product.id: product for product in db.scalars(select(Product)).all()}
+    incoming_ids = {product["id"] for product in catalog}
+
+    added = 0
+    for values in catalog:
+        product = existing.get(values["id"])
+        if product is None:
+            db.add(Product(**values))
+            added += 1
+        else:
+            for field, value in values.items():
+                if field != "id":
+                    setattr(product, field, value)
+
+    stale_ids = set(existing) - incoming_ids
+    if stale_ids:
+        db.execute(delete(Product).where(Product.id.in_(stale_ids)))
+
     db.commit()
-    return len(CATALOG)
+    return added
+
+
+def list_catalog() -> list[dict]:
+    return _csv_products()

@@ -1,0 +1,652 @@
+schema: '2.0'
+stages:
+  validate_skin_type:
+    cmd: python -m src.data.validate --task skin_type --data-dir data/processed 
+      --output reports/data_validation_skin_type.json
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: 6ceec93c0eef464372554473507555db.dir
+      size: 194303897
+      nfiles: 529
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 74f40325a4d2a10a07ce48d1cd6d1886
+      size: 10728
+    - path: src/data/validate.py
+      hash: md5
+      md5: bd7faac4bc1883735291271091d34270
+      size: 2449
+    params:
+      params.yaml:
+        data:
+          dirs:
+            skin_type: data/processed
+            skin_problem: data/raw/Facial Skin
+          batch_size: 32
+          num_workers: 0
+          deduplicate:
+            skin_type: true
+            skin_problem: true
+          dedup_threshold: 2
+          group_threshold:
+    outs:
+    - path: reports/data_validation_skin_type.json
+      hash: md5
+      md5: 83a1981cb199987f1f55d0dca515be7f
+      size: 301
+  train_skin_type:
+    cmd: python -m src.models.train --task skin_type --arch all
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: 6ceec93c0eef464372554473507555db.dir
+      size: 194303897
+      nfiles: 529
+    - path: reports/data_validation_skin_type.json
+      hash: md5
+      md5: 83a1981cb199987f1f55d0dca515be7f
+      size: 301
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 74f40325a4d2a10a07ce48d1cd6d1886
+      size: 10728
+    - path: src/models/architecture.py
+      hash: md5
+      md5: 5370001fbb90eded0e6ce305c2a4961f
+      size: 5608
+    - path: src/models/train.py
+      hash: md5
+      md5: c6d808c5b2b3500e76e0d1fa2b388239
+      size: 18828
+    - path: src/utils/gradcam.py
+      hash: md5
+      md5: 35c6239176295f28b9d2e325502da937
+      size: 2980
+    params:
+      params.yaml:
+        archs.skin_type:
+        - simple_cnn
+        - mobilenetv3_large_100
+        - efficientnet_b0
+        - resnet50
+        - convnext_tiny
+        data:
+          dirs:
+            skin_type: data/processed
+            skin_problem: data/raw/Facial Skin
+          batch_size: 32
+          num_workers: 0
+          deduplicate:
+            skin_type: true
+            skin_problem: true
+          dedup_threshold: 2
+          group_threshold:
+        seed: 42
+        train.skin_type:
+          epochs_head: 3
+          epochs_ft: 20
+          lr_head: 0.001
+          lr_backbone: 0.0001
+          lr_scratch: 0.001
+          head_lr_mult: 5
+          weight_decay: 0.01
+          label_smoothing: 0.1
+          patience: 6
+          drop_rate: 0.3
+          augment: true
+          tta: true
+    outs:
+    - path: reports/skin_type_metrics.json
+      hash: md5
+      md5: 8238cb8db309d17dffd19438c9fc3ced
+      size: 763
+    - path: reports/splits/skin_type_splits.csv
+      hash: md5
+      md5: 6a7b3a37a980e125c74f3c54aec9c1f1
+      size: 31766
+  validate_skin_problem:
+    cmd: python -m src.data.validate --task skin_problem --data-dir 
+      "data/raw/Facial Skin" --output reports/data_validation_skin_problem.json
+    deps:
+    - path: data/raw
+      hash: md5
+      md5: 8c18ac03124109772c4eeee215407539.dir
+      size: 220835602
+      nfiles: 2938
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 74f40325a4d2a10a07ce48d1cd6d1886
+      size: 10728
+    - path: src/data/validate.py
+      hash: md5
+      md5: bd7faac4bc1883735291271091d34270
+      size: 2449
+    params:
+      params.yaml:
+        data:
+          dirs:
+            skin_type: data/processed
+            skin_problem: data/raw/Facial Skin
+          batch_size: 32
+          num_workers: 0
+          deduplicate:
+            skin_type: true
+            skin_problem: true
+          dedup_threshold: 2
+          group_threshold:
+    outs:
+    - path: reports/data_validation_skin_problem.json
+      hash: md5
+      md5: c63e45e674ce62366d2585ebecccacc1
+      size: 531
+  train_skin_problem:
+    cmd: python -m src.models.train --task skin_problem --arch all
+    deps:
+    - path: data/raw
+      hash: md5
+      md5: 8c18ac03124109772c4eeee215407539.dir
+      size: 220835602
+      nfiles: 2938
+    - path: reports/data_validation_skin_problem.json
+      hash: md5
+      md5: c63e45e674ce62366d2585ebecccacc1
+      size: 531
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 74f40325a4d2a10a07ce48d1cd6d1886
+      size: 10728
+    - path: src/models/architecture.py
+      hash: md5
+      md5: 5370001fbb90eded0e6ce305c2a4961f
+      size: 5608
+    - path: src/models/train.py
+      hash: md5
+      md5: c6d808c5b2b3500e76e0d1fa2b388239
+      size: 18828
+    - path: src/utils/gradcam.py
+      hash: md5
+      md5: 35c6239176295f28b9d2e325502da937
+      size: 2980
+    params:
+      params.yaml:
+        archs.skin_problem:
+        - simple_cnn
+        - mobilenetv3_large_100
+        - efficientnet_b0
+        - efficientnet_b2
+        - convnext_tiny
+        data:
+          dirs:
+            skin_type: data/processed
+            skin_problem: data/raw/Facial Skin
+          batch_size: 32
+          num_workers: 0
+          deduplicate:
+            skin_type: true
+            skin_problem: true
+          dedup_threshold: 2
+          group_threshold:
+        seed: 42
+        train.skin_problem:
+          epochs_head: 0
+          epochs_ft: 20
+          lr_head: 0.0001
+          lr_backbone: 0.0001
+          lr_scratch: 0.001
+          head_lr_mult: 1
+          weight_decay: 0.0001
+          label_smoothing: 0.0
+          patience: 5
+          drop_rate: 0.0
+          augment: true
+          tta: false
+    outs:
+    - path: reports/skin_problem_metrics.json
+      hash: md5
+      md5: 1466fab7b96f15a4527ab3a26c579a83
+      size: 771
+    - path: reports/splits/skin_problem_splits.csv
+      hash: md5
+      md5: 1d2078ab2e764aefc7024a6405832e7f
+      size: 191348
+  validate@skin_type:
+    cmd: python -m src.data.validate --task skin_type --data-dir 
+      "data/processed" --output reports/skin_type/data_validation.json
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: 6ceec93c0eef464372554473507555db.dir
+      size: 194303897
+      nfiles: 529
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 825d15c1441fcb5e64513ea18c20ecab
+      size: 13392
+    - path: src/data/validate.py
+      hash: md5
+      md5: bd7faac4bc1883735291271091d34270
+      size: 2449
+    outs:
+    - path: reports/skin_type/data_validation.json
+      hash: md5
+      md5: 83a1981cb199987f1f55d0dca515be7f
+      size: 301
+  validate@skin_problem:
+    cmd: python -m src.data.validate --task skin_problem --data-dir 
+      "data/raw/Facial Skin" --output reports/skin_problem/data_validation.json
+    deps:
+    - path: data/raw/Facial Skin
+      hash: md5
+      md5: cc83c742cb4527821c277ed25e1695e8.dir
+      size: 215614957
+      nfiles: 2825
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 825d15c1441fcb5e64513ea18c20ecab
+      size: 13392
+    - path: src/data/validate.py
+      hash: md5
+      md5: bd7faac4bc1883735291271091d34270
+      size: 2449
+    outs:
+    - path: reports/skin_problem/data_validation.json
+      hash: md5
+      md5: c63e45e674ce62366d2585ebecccacc1
+      size: 531
+  preprocess@skin_type:
+    cmd: python -m src.features.preprocess --task skin_type
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: 6ceec93c0eef464372554473507555db.dir
+      size: 194303897
+      nfiles: 529
+    - path: reports/skin_type/data_validation.json
+      hash: md5
+      md5: 83a1981cb199987f1f55d0dca515be7f
+      size: 301
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 825d15c1441fcb5e64513ea18c20ecab
+      size: 13392
+    - path: src/features/image_stats.py
+      hash: md5
+      md5: 0026a444c64fe3b549e3fffd1e1301a8
+      size: 2047
+    - path: src/features/preprocess.py
+      hash: md5
+      md5: be33011309e044a4450088c2ac459511
+      size: 2799
+    params:
+      params.yaml:
+        data:
+          dirs:
+            skin_type: data/processed
+            skin_problem: data/raw/Facial Skin
+          batch_size: 32
+          num_workers: 0
+          deduplicate:
+            skin_type: true
+            skin_problem: true
+          dedup_threshold: 2
+          group_threshold:
+        seed: 42
+    outs:
+    - path: data/reference/skin_type_features.csv
+      hash: md5
+      md5: 52c7255715372d80d081b1229d10121e
+      size: 55800
+    - path: data/splits/skin_type.csv
+      hash: md5
+      md5: 6a7b3a37a980e125c74f3c54aec9c1f1
+      size: 31766
+    - path: reports/skin_type/preprocess.json
+      hash: md5
+      md5: 2a71b9c24094c06aac668c6172d6a4c2
+      size: 721
+  preprocess@skin_problem:
+    cmd: python -m src.features.preprocess --task skin_problem
+    deps:
+    - path: data/raw/Facial Skin
+      hash: md5
+      md5: cc83c742cb4527821c277ed25e1695e8.dir
+      size: 215614957
+      nfiles: 2825
+    - path: reports/skin_problem/data_validation.json
+      hash: md5
+      md5: c63e45e674ce62366d2585ebecccacc1
+      size: 531
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 825d15c1441fcb5e64513ea18c20ecab
+      size: 13392
+    - path: src/features/image_stats.py
+      hash: md5
+      md5: 0026a444c64fe3b549e3fffd1e1301a8
+      size: 2047
+    - path: src/features/preprocess.py
+      hash: md5
+      md5: be33011309e044a4450088c2ac459511
+      size: 2799
+    params:
+      params.yaml:
+        data:
+          dirs:
+            skin_type: data/processed
+            skin_problem: data/raw/Facial Skin
+          batch_size: 32
+          num_workers: 0
+          deduplicate:
+            skin_type: true
+            skin_problem: true
+          dedup_threshold: 2
+          group_threshold:
+        seed: 42
+    outs:
+    - path: data/reference/skin_problem_features.csv
+      hash: md5
+      md5: d7a26d6eb01764dd380b8f8f442bdd09
+      size: 269594
+    - path: data/splits/skin_problem.csv
+      hash: md5
+      md5: 1d2078ab2e764aefc7024a6405832e7f
+      size: 191348
+    - path: reports/skin_problem/preprocess.json
+      hash: md5
+      md5: c47b37a3741bde1569f923f36744ce8a
+      size: 758
+  train@skin_type:
+    cmd: python -m src.models.train --task skin_type --arch all
+    deps:
+    - path: data/splits/skin_type.csv
+      hash: md5
+      md5: 6a7b3a37a980e125c74f3c54aec9c1f1
+      size: 31766
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 825d15c1441fcb5e64513ea18c20ecab
+      size: 13392
+    - path: src/models/architecture.py
+      hash: md5
+      md5: 235090d2b644737ca391d6099635cdc2
+      size: 5609
+    - path: src/models/train.py
+      hash: md5
+      md5: 47670e1d4f3390f7d56fad934d83559c
+      size: 21698
+    - path: src/utils/gradcam.py
+      hash: md5
+      md5: e5a1ef31d29461f8339b2ac613c79eec
+      size: 2981
+    params:
+      params.yaml:
+        archs.skin_type:
+        - simple_cnn
+        - mobilenetv3_large_100
+        - efficientnet_b0
+        - resnet50
+        - convnext_tiny
+        data.batch_size: 32
+        seed: 42
+        train.pretrained: true
+        train.skin_type:
+          epochs_head: 3
+          epochs_ft: 20
+          lr_head: 0.001
+          lr_backbone: 0.0001
+          lr_scratch: 0.001
+          head_lr_mult: 5
+          weight_decay: 0.01
+          label_smoothing: 0.1
+          patience: 6
+          drop_rate: 0.3
+          augment: true
+          tta: true
+        train.smoke: false
+        train.smoke_epochs: 3
+        train.smoke_limit_per_class: 12
+    outs:
+    - path: models/skin_type/model.pth
+      hash: md5
+      md5: bf81d45b1d10536b13f3500b9151617e
+      size: 111358434
+    - path: models/skin_type/train_summary.json
+      hash: md5
+      md5: 9ec346fc55a078534551d430122a5ba0
+      size: 880
+    - path: reports/skin_type/comparison.csv
+      hash: md5
+      md5: 9ea2c2c50ca67917fd64f4fc79dc59d1
+      size: 2160
+    - path: reports/skin_type/train_metrics.json
+      hash: md5
+      md5: 9f91306a9cbf000e4d85ef41a6995695
+      size: 247
+  train@skin_problem:
+    cmd: python -m src.models.train --task skin_problem --arch all
+    deps:
+    - path: data/splits/skin_problem.csv
+      hash: md5
+      md5: 1d2078ab2e764aefc7024a6405832e7f
+      size: 191348
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 825d15c1441fcb5e64513ea18c20ecab
+      size: 13392
+    - path: src/models/architecture.py
+      hash: md5
+      md5: 235090d2b644737ca391d6099635cdc2
+      size: 5609
+    - path: src/models/train.py
+      hash: md5
+      md5: 47670e1d4f3390f7d56fad934d83559c
+      size: 21698
+    - path: src/utils/gradcam.py
+      hash: md5
+      md5: e5a1ef31d29461f8339b2ac613c79eec
+      size: 2981
+    params:
+      params.yaml:
+        archs.skin_problem:
+        - simple_cnn
+        - mobilenetv3_large_100
+        - efficientnet_b0
+        - efficientnet_b2
+        - convnext_tiny
+        data.batch_size: 32
+        seed: 42
+        train.pretrained: true
+        train.skin_problem:
+          epochs_head: 0
+          epochs_ft: 20
+          lr_head: 0.0001
+          lr_backbone: 0.0001
+          lr_scratch: 0.001
+          head_lr_mult: 1
+          weight_decay: 0.0001
+          label_smoothing: 0.0
+          patience: 5
+          drop_rate: 0.0
+          augment: true
+          tta: false
+        train.smoke: false
+        train.smoke_epochs: 3
+        train.smoke_limit_per_class: 12
+    outs:
+    - path: models/skin_problem/model.pth
+      hash: md5
+      md5: e27d1103cff5287058100edfbd7aadb1
+      size: 16337922
+    - path: models/skin_problem/train_summary.json
+      hash: md5
+      md5: 778ad7852896885023eac9aae93b7be9
+      size: 894
+    - path: reports/skin_problem/comparison.csv
+      hash: md5
+      md5: 67cc575811aa1a76d75567be10741450
+      size: 2161
+    - path: reports/skin_problem/train_metrics.json
+      hash: md5
+      md5: 880bf222842b7c66413ab4a91fb2ebf7
+      size: 248
+  crossval@skin_type:
+    cmd: python -m src.models.cross_validate --task skin_type
+    deps:
+    - path: data/splits/skin_type.csv
+      hash: md5
+      md5: 6a7b3a37a980e125c74f3c54aec9c1f1
+      size: 31766
+    - path: src/models/architecture.py
+      hash: md5
+      md5: 235090d2b644737ca391d6099635cdc2
+      size: 5609
+    - path: src/models/cross_validate.py
+      hash: md5
+      md5: e5e2dea7bc9d002d278261d8b4794943
+      size: 5767
+    params:
+      params.yaml:
+        archs.skin_type:
+        - simple_cnn
+        - mobilenetv3_large_100
+        - efficientnet_b0
+        - resnet50
+        - convnext_tiny
+        cv:
+          folds: 5
+          C: 1.0
+          max_images_per_class:
+          archs:
+        seed: 42
+        train.pretrained: true
+    outs:
+    - path: reports/skin_type/cv_metrics.json
+      hash: md5
+      md5: 1e083de1b18c037e9bb1154bdc4824ae
+      size: 2091
+  crossval@skin_problem:
+    cmd: python -m src.models.cross_validate --task skin_problem
+    deps:
+    - path: data/splits/skin_problem.csv
+      hash: md5
+      md5: 1d2078ab2e764aefc7024a6405832e7f
+      size: 191348
+    - path: src/models/architecture.py
+      hash: md5
+      md5: 235090d2b644737ca391d6099635cdc2
+      size: 5609
+    - path: src/models/cross_validate.py
+      hash: md5
+      md5: e5e2dea7bc9d002d278261d8b4794943
+      size: 5767
+    params:
+      params.yaml:
+        archs.skin_problem:
+        - simple_cnn
+        - mobilenetv3_large_100
+        - efficientnet_b0
+        - efficientnet_b2
+        - convnext_tiny
+        cv:
+          folds: 5
+          C: 1.0
+          max_images_per_class:
+          archs:
+        seed: 42
+        train.pretrained: true
+    outs:
+    - path: reports/skin_problem/cv_metrics.json
+      hash: md5
+      md5: a718883dbe784ecc3822366cdb8d3bd7
+      size: 2111
+  evaluate@skin_type:
+    cmd: python -m src.models.evaluate --task skin_type
+    deps:
+    - path: data/splits/skin_type.csv
+      hash: md5
+      md5: 6a7b3a37a980e125c74f3c54aec9c1f1
+      size: 31766
+    - path: models/skin_type/model.pth
+      hash: md5
+      md5: bf81d45b1d10536b13f3500b9151617e
+      size: 111358434
+    - path: src/features/image_stats.py
+      hash: md5
+      md5: 0026a444c64fe3b549e3fffd1e1301a8
+      size: 2047
+    - path: src/models/evaluate.py
+      hash: md5
+      md5: 3c699735055bd0e4948cfc79d96a6086
+      size: 10706
+    params:
+      params.yaml:
+        evaluate:
+          onnx_opset: 17
+          onnx_atol: 0.001
+    outs:
+    - path: models/skin_type/model.onnx
+      hash: md5
+      md5: 75e54975af7db3e8c3084b7fc6b7ec25
+      size: 111367552
+    - path: models/skin_type/model_meta.json
+      hash: md5
+      md5: b8b0ef54ad04999dceb85e4a193d68a9
+      size: 678
+    - path: reports/skin_type/confusion_matrix.png
+      hash: md5
+      md5: f5da5cc3b90b1e445fccc15a5abc067e
+      size: 15308
+    - path: reports/skin_type/eval_metrics.json
+      hash: md5
+      md5: e45e70031465e32f7ed6a62bfb710755
+      size: 546
+    - path: reports/skin_type/reference_predictions.csv
+      hash: md5
+      md5: 5fde1ee926e9df3610938748c2b8dd21
+      size: 13811
+  evaluate@skin_problem:
+    cmd: python -m src.models.evaluate --task skin_problem
+    deps:
+    - path: data/splits/skin_problem.csv
+      hash: md5
+      md5: 1d2078ab2e764aefc7024a6405832e7f
+      size: 191348
+    - path: models/skin_problem/model.pth
+      hash: md5
+      md5: e27d1103cff5287058100edfbd7aadb1
+      size: 16337922
+    - path: src/features/image_stats.py
+      hash: md5
+      md5: 0026a444c64fe3b549e3fffd1e1301a8
+      size: 2047
+    - path: src/models/evaluate.py
+      hash: md5
+      md5: 3c699735055bd0e4948cfc79d96a6086
+      size: 10706
+    params:
+      params.yaml:
+        evaluate:
+          onnx_opset: 17
+          onnx_atol: 0.001
+    outs:
+    - path: models/skin_problem/model.onnx
+      hash: md5
+      md5: 7e5f3586f19d6f06d822978073260898
+      size: 16020238
+    - path: models/skin_problem/model_meta.json
+      hash: md5
+      md5: 16eae18fc8de0e98e17c9d70c7dbee53
+      size: 693
+    - path: reports/skin_problem/confusion_matrix.png
+      hash: md5
+      md5: 7c370fb5a67e9187ea35fa261ab419ff
+      size: 18507
+    - path: reports/skin_problem/eval_metrics.json
+      hash: md5
+      md5: 059966b21232f8e89d18d675d0bd6d08
+      size: 555
+    - path: reports/skin_problem/reference_predictions.csv
+      hash: md5
+      md5: a27fe56d15d1cae5ac66d55d53948253
+      size: 65284

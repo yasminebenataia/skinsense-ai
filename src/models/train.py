@@ -1,4 +1,12 @@
-"""Entraînement + suivi MLflow (Jalon 2).
+"""Stage DVC `train` : entraînement multi-architectures + suivi MLflow.
+
+Lit le découpage figé par le stage `preprocess` (data/splits/<task>.csv), entraîne chaque
+architecture de params.yaml (baseline `simple_cnn` from scratch + modèles timm pré-entraînés),
+journalise chaque run dans MLflow et écrit les sorties versionnées par DVC :
+  models/<task>/model.pth            meilleur checkpoint (sélection sur la VALIDATION)
+  models/<task>/train_summary.json   run MLflow, architecture et métriques du meilleur modèle
+  reports/<task>/train_metrics.json  métriques DVC (dvc metrics diff)
+  reports/<task>/comparison.csv      tableau comparatif des architectures
 
 Exemples (depuis la racine du dépôt) :
   python -m src.models.train --task skin_type --arch convnext_tiny --data-dir "C:/.../skinTypeFinale"
@@ -14,7 +22,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
-import subprocess
+import shutil
 import time
 from pathlib import Path
 
@@ -23,39 +31,46 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import mlflow
+import mlflow.data
 import mlflow.pytorch
 import numpy as np
 import pandas as pd
 import timm
 import torch
 import torch.nn as nn
-import yaml
-from sklearn.metrics import (accuracy_score, classification_report, confusion_matrix, f1_score,
-                             precision_score, recall_score)
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+)
 
-from src.data.dataset import load_datasets, seed_everything
+from src.data.dataset import build_splits, make_loaders, read_splits, seed_everything
 from src.models.architecture import TASKS, create_model, head_params, set_backbone_trainable
+from src.utils.config import load_params, tracking_uri  # noqa: F401  (load_params ré-exporté)
 from src.utils.gradcam import save_gradcam_examples
+from src.utils.lineage import lineage_tags
 
 
-def load_params(path: str) -> dict:
-    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+def setup_mlflow(exp_name: str, uri: str) -> None:
+    mlflow.set_tracking_uri(uri)
+    if not uri.startswith("http") and mlflow.get_experiment_by_name(exp_name) is None:
+        mlflow.create_experiment(exp_name, artifact_location=Path("mlartifacts", exp_name).resolve().as_uri())
+    mlflow.set_experiment(exp_name)
 
 
-def _git(*args) -> str:
-    try:
-        return subprocess.run(["git", *args], capture_output=True, text=True, timeout=10).stdout.strip()
-    except Exception:  # noqa: BLE001
-        return ""
-
-
-def _data_version() -> str:
-    """Empreinte DVC des données brutes (data/raw.dvc), pour tracer la version des données."""
-    try:
-        meta = yaml.safe_load(Path("data/raw.dvc").read_text(encoding="utf-8"))
-        return str(meta["outs"][0]["md5"])
-    except Exception:  # noqa: BLE001
-        return "inconnue"
+def load_task_splits(task: str, params: dict, args, limit: int | None) -> pd.DataFrame:
+    """Découpage figé par `preprocess` ; à défaut (exécution hors DVC), recalcul déterministe."""
+    splits_csv = Path(args.splits or f"data/splits/{task}.csv")
+    if splits_csv.is_file():
+        return read_splits(splits_csv, limit_per_class=limit, seed=params["seed"])
+    dcfg = params["data"]
+    print(f"[{task}] {splits_csv} absent -> split recalculé (lance `dvc repro preprocess` pour le figer)")
+    splits, _ = build_splits(task, args.data_dir or dcfg["dirs"][task], dcfg["deduplicate"][task],
+                             dcfg["dedup_threshold"], dcfg.get("group_threshold"), limit, params["seed"])
+    return splits
 
 
 def run_epoch(model, loader, criterion, device, use_amp, optimizer=None, scaler=None):
@@ -153,26 +168,44 @@ def run_one(task: str, arch: str, params: dict, args) -> dict:
         cfg["epochs_ft"] = args.epochs_ft
     batch_size = args.batch_size or dcfg["batch_size"]
     limit = None
-    if args.smoke:
-        cfg.update(epochs_head=1, epochs_ft=2, patience=2)
-        batch_size, limit = 8, 12
+    if args.smoke:  # test rapide du pipeline (CI, démo) : sous-échantillon + quelques epochs
+        smoke_epochs = int(params["train"].get("smoke_epochs", 3))
+        cfg.update(epochs_head=min(1, cfg["epochs_head"]), epochs_ft=max(smoke_epochs - 1, 1),
+                   patience=smoke_epochs)
+        batch_size, limit = 8, int(params["train"].get("smoke_limit_per_class", 12))
     scratch = arch == "simple_cnn"
     if scratch:  # baseline from scratch : pas de phase « tête seule », un seul learning rate
         cfg.update(epochs_head=0, lr_backbone=cfg["lr_scratch"], head_lr_mult=1)
 
     seed = args.seed if args.seed is not None else params["seed"]
     seed_everything(seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if args.device == "cpu":
+        device = torch.device("cpu")
+    elif args.device == "cuda":
+        if not torch.cuda.is_available():
+            raise RuntimeError(
+                "CUDA was requested but torch.cuda.is_available() is False. "
+                "Run `nvidia-smi` and verify that PyTorch was installed with a compatible CUDA build."
+            )
+        device = torch.device("cuda")
+    else:
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = device.type == "cuda"
-    pretrained = (not args.no_pretrained) and not scratch
-
-    data = load_datasets(
-        task, data_dir=args.data_dir or dcfg["dirs"][task], batch_size=batch_size,
-        num_workers=args.num_workers if args.num_workers is not None else dcfg["num_workers"],
-        output_dir="reports/splits", deduplicate=dcfg["deduplicate"][task],
-        dedup_threshold=dcfg["dedup_threshold"], group_threshold=dcfg.get("group_threshold"),
-        augment=cfg["augment"], limit_per_class=limit,
+    print(
+        f"PyTorch {torch.__version__} | CUDA build {torch.version.cuda} | "
+        f"device={device}" +
+        (f" | GPU={torch.cuda.get_device_name(device)}" if device.type == "cuda" else "")
     )
+    pretrained = (not args.no_pretrained) and bool(params["train"].get("pretrained", True)) and not scratch
+
+    splits = load_task_splits(task, params, args, limit)
+    data = make_loaders(task, splits, batch_size=batch_size,
+                        num_workers=args.num_workers if args.num_workers is not None else dcfg["num_workers"],
+                        augment=cfg["augment"])
+    data["n_removed"] = 0
+    preprocess_report = Path(f"reports/{task}/preprocess.json")
+    if preprocess_report.is_file():
+        data["n_removed"] = json.loads(preprocess_report.read_text(encoding="utf-8")).get("n_removed", 0)
     classes, img_size = data["classes"], data["img_size"]
     tf = data["frames"]["train"]
     counts = tf["label"].value_counts().reindex(classes).fillna(0).values.astype(float)
@@ -184,25 +217,30 @@ def run_one(task: str, arch: str, params: dict, args) -> dict:
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     exp_name = f"{params['mlflow']['experiment_prefix']}-{task}" + ("-smoke" if args.smoke else "")
-    tracking_uri = args.tracking_uri or params["mlflow"]["tracking_uri"]
-    mlflow.set_tracking_uri(tracking_uri)
-    if not tracking_uri.startswith("http") and mlflow.get_experiment_by_name(exp_name) is None:
-        mlflow.create_experiment(exp_name, artifact_location=Path("mlartifacts", exp_name).resolve().as_uri())
-    mlflow.set_experiment(exp_name)
+    setup_mlflow(exp_name, tracking_uri(params, args.tracking_uri))
+    data_dir = args.data_dir or dcfg["dirs"][task]
 
     with mlflow.start_run(run_name=f"{task}-{arch}") as run:
+        lineage = lineage_tags(data_dir)
         mlflow.set_tags({
             "source": "smoke" if args.smoke else "train", "task": task, "arch": arch,
-            "baseline": str(scratch), "git_commit": _git("rev-parse", "--short", "HEAD"),
-            "git_dirty": str(bool(_git("status", "--porcelain"))), "data_version_dvc": _data_version(),
+            "baseline": str(scratch), **lineage, "data_version_dvc": lineage["dvc_data_version"],
+            "dvc_rev": lineage["dvc_data_version"], "git_sha": lineage["git_commit"],
         })
+        # Lineage données -> run (mlflow.log_input) + fichiers de reproductibilité
+        mlflow.log_input(mlflow.data.from_pandas(tf[["path", "label"]], source=str(data_dir),
+                                                 name=f"{task}_train", targets="label"), context="training")
+        for f in ("dvc.lock", "params.yaml", f"reports/{task}/preprocess.json"):
+            if Path(f).is_file():
+                mlflow.log_artifact(f, "reproducibility")
         mlflow.log_params({
             "task": task, "arch": arch, "pretrained": pretrained, "seed": seed, "img_size": img_size,
             "batch_size": batch_size, **{k: v for k, v in cfg.items()},
             "deduplicate": dcfg["deduplicate"][task], "dedup_threshold": dcfg["dedup_threshold"],
             "group_threshold": dcfg.get("group_threshold"), "device": device.type, "amp": use_amp,
             "n_train": len(tf), "n_val": len(data["frames"]["val"]), "n_test": len(data["frames"]["test"]),
-            "n_removed_duplicates": data["n_removed"], "class_counts_train": json.dumps(dict(zip(classes, counts.astype(int).tolist()))),
+            "n_removed_duplicates": data["n_removed"],
+            "class_counts_train": json.dumps(dict(zip(classes, counts.astype(int).tolist()))),
             "class_weights": json.dumps(dict(zip(classes, class_w.numpy().round(3).tolist()))),
             "torch": torch.__version__, "timm": timm.__version__, "params_M": round(n_params, 2),
         })
@@ -285,7 +323,7 @@ def run_one(task: str, arch: str, params: dict, args) -> dict:
         mlflow.log_dict(report, "reports/classification_report.json")
         mlflow.log_dict(classes, "reports/classes.json")
         mlflow.log_text(h.to_csv(index=False), "reports/history.csv")
-        mlflow.log_artifact(f"reports/splits/{task}_splits.csv", "data")
+        mlflow.log_text(splits.to_csv(index=False), "data/splits.csv")
         try:
             wrong = np.where(y_pred != y_true)[0]
             right = np.where(y_pred == y_true)[0]
@@ -302,11 +340,12 @@ def run_one(task: str, arch: str, params: dict, args) -> dict:
 
         # Checkpoint (format attendu par le backend) + modèle MLflow (Model Registry)
         cpu_model = copy.deepcopy(model).cpu().eval()
-        ckpt = Path("reports/_model.pth")
+        ckpt = Path(f"models/{task}/candidates/{arch}.pth")
+        ckpt.parent.mkdir(parents=True, exist_ok=True)
         torch.save({"arch": arch, "state_dict": cpu_model.state_dict(), "classes": classes,
-                    "img_size": img_size, "mean": list(data["mean"]), "std": list(data["std"])}, ckpt)
+                    "img_size": img_size, "mean": list(data["mean"]), "std": list(data["std"]),
+                    "tta": tta, "run_id": run.info.run_id}, ckpt)
         mlflow.log_artifact(str(ckpt), "checkpoint")
-        ckpt.unlink(missing_ok=True)
         example = np.random.rand(2, 3, img_size, img_size).astype("float32")  # définit la signature du modèle
         try:
             mlflow.pytorch.log_model(cpu_model, name="model", input_example=example)  # format pt2 (MLflow 3)
@@ -316,7 +355,8 @@ def run_one(task: str, arch: str, params: dict, args) -> dict:
 
         print(f"[{arch}] val F1 {best['f1']:.3f} | TEST acc {metrics['test_accuracy']:.3f} "
               f"F1 {metrics['test_f1_macro']:.3f} | {train_time:.0f}s | run {run.info.run_id}")
-        return {"arch": arch, "run_id": run.info.run_id, "params_M": round(n_params, 2), **metrics}
+        return {"arch": arch, "run_id": run.info.run_id, "params_M": round(n_params, 2),
+                "checkpoint": str(ckpt), "experiment": exp_name, **metrics}
 
 
 def main():
@@ -325,6 +365,7 @@ def main():
     ap.add_argument("--arch", default="all", help="nom timm, 'simple_cnn', liste séparée par des virgules, ou 'all'")
     ap.add_argument("--params", default="params.yaml")
     ap.add_argument("--data-dir", default=None)
+    ap.add_argument("--splits", default=None, help="CSV de splits (défaut : data/splits/<task>.csv)")
     ap.add_argument("--tracking-uri", default=None)
     ap.add_argument("--epochs-head", type=int, default=None)
     ap.add_argument("--epochs-ft", type=int, default=None)
@@ -332,10 +373,13 @@ def main():
     ap.add_argument("--num-workers", type=int, default=None)
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--no-pretrained", action="store_true", help="sans poids ImageNet (tests hors-ligne)")
+    ap.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto",
+                    help="dispositif d'entraînement (défaut: auto)")
     ap.add_argument("--smoke", action="store_true", help="test rapide : 12 images/classe, 3 epochs")
     args = ap.parse_args()
 
     params = load_params(args.params)
+    args.smoke = args.smoke or bool(params["train"].get("smoke", False))
     archs = params["archs"][args.task] if args.arch == "all" else [a.strip() for a in args.arch.split(",")]
     results = []
     for arch in archs:
@@ -353,14 +397,24 @@ def main():
             "latency_ms_cpu", "train_time_s"]
     print("\nComparaison (triée par F1 macro de VALIDATION) :")
     print(table[cols].round(4).to_string(index=False))
-    Path("reports").mkdir(exist_ok=True)
-    suffix = "_smoke" if args.smoke else ""
-    table.to_csv(f"reports/{args.task}_comparison{suffix}.csv", index=False)
+
+    task_reports, task_models = Path(f"reports/{args.task}"), Path(f"models/{args.task}")
+    task_reports.mkdir(parents=True, exist_ok=True)
+    task_models.mkdir(parents=True, exist_ok=True)
+    table.drop(columns=["checkpoint"]).to_csv(task_reports / "comparison.csv", index=False)
     best = table.iloc[0]
-    Path(f"reports/{args.task}_metrics{suffix}.json").write_text(
-        json.dumps({k: (float(v) if isinstance(v, (int, float, np.floating)) else str(v))
-                    for k, v in best.items()}, indent=2), encoding="utf-8")
-    print(f"\nMeilleur (validation) : {best['arch']} — comparaison enregistrée dans reports/{args.task}_comparison{suffix}.csv")
+    shutil.copy2(best["checkpoint"], task_models / "model.pth")
+    shutil.rmtree(task_models / "candidates", ignore_errors=True)
+    summary = {k: (float(v) if isinstance(v, (int, float, np.floating)) else str(v))
+               for k, v in best.items() if k != "checkpoint"}
+    summary.update(task=args.task, smoke=args.smoke, selection_metric="val_f1_best")
+    (task_models / "train_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    (task_reports / "train_metrics.json").write_text(json.dumps(
+        {k: summary[k] for k in ("val_f1_best", "test_accuracy", "test_f1_macro", "latency_ms_cpu",
+                                 "params_M", "train_time_s")} | {"best_arch": summary["arch"]},
+        indent=2), encoding="utf-8")
+    print(f"\nMeilleur (validation) : {best['arch']} -> {task_models / 'model.pth'} "
+          f"(run MLflow {best['run_id']})")
 
 
 if __name__ == "__main__":

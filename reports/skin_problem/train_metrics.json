@@ -1,0 +1,9 @@
+{
+  "val_f1_best": 0.9855681655352022,
+  "test_accuracy": 0.9752747252747253,
+  "test_f1_macro": 0.9694771241830066,
+  "latency_ms_cpu": 15.029623749978782,
+  "params_M": 4.01,
+  "train_time_s": 650.3578495979309,
+  "best_arch": "efficientnet_b0"
+}

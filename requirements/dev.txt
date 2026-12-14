@@ -1,0 +1,6 @@
+# Outils de développement / CI (en plus de train.txt et serve.txt)
+-r train.txt
+-r serve.txt
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.7

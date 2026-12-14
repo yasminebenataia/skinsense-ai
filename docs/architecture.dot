@@ -1,0 +1,48 @@
+digraph G {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=12, nodesep=0.35, ranksep=0.55, bgcolor="white", pad=0.3,
+         label="SkinSense AI — architecture MLOps", labelloc=t, fontsize=18];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, color="#5b6b7b", fillcolor="#f4f6f8"];
+  edge  [fontname="Helvetica", fontsize=8, color="#5b6b7b"];
+
+  subgraph cluster_dev { label="1-2 · Code & données (versioning)"; style="rounded,dashed"; color="#7f8c8d";
+    git   [label="Git / GitHub\nmain · develop · feature/*", fillcolor="#e8eef7"];
+    dvc   [label="DVC\ncache + remote\n(local · MinIO/S3 · GDrive)", fillcolor="#e8eef7"];
+    data  [label="Datasets Kaggle\n(type de peau, Facial Skin)"];
+    inc   [label="data/incoming/\n(nouvelles images)"];
+  }
+  subgraph cluster_pipe { label="3-4 · Pipeline reproductible (dvc.yaml + params.yaml)"; style="rounded,dashed"; color="#7f8c8d";
+    val   [label="validate\n(data gate)"]; pre [label="preprocess\nsplit 70/15/15 + features\nde référence"];
+    train [label="train\n5 architectures\n(baseline → convnext)"]; cv [label="crossval\nk-fold (linear probe)"];
+    eval  [label="evaluate\ntest + ONNX\n+ parité"];
+  }
+  subgraph cluster_ml { label="3 · Suivi & registre"; style="rounded,dashed"; color="#7f8c8d";
+    mlflow [label="MLflow Tracking\n(params, métriques,\nartefacts, lineage)", fillcolor="#fdf2e9"];
+    reg    [label="Model Registry\n@challenger → @champion\n(model gate, rollback)", fillcolor="#fdf2e9"];
+  }
+  subgraph cluster_orch { label="6-7 · Orchestration & CI/CD/CT"; style="rounded,dashed"; color="#7f8c8d";
+    prefect [label="Prefect 3\ningestion · training-pipeline\ndrift-monitoring · continuous-training", fillcolor="#eaf7ee"];
+    gha     [label="GitHub Actions\nCI (lint, tests) · CD (build, staging → prod)\nCT (dvc repro, gate)", fillcolor="#eaf7ee"];
+  }
+  subgraph cluster_srv { label="5-8 · Inférence & déploiement"; style="rounded,dashed"; color="#7f8c8d";
+    dreg [label="Registry Docker\n(GHCR · registry:2 local)", fillcolor="#e8f6fa"];
+    stg  [label="API staging :8001\n(@challenger)", fillcolor="#e8f6fa"];
+    prod [label="API prod :8000\nFastAPI + ONNX Runtime\n/predict /metrics /feedback", fillcolor="#d6eef8"];
+    user [label="Utilisateur / frontend", shape=ellipse, fillcolor="white"];
+  }
+  subgraph cluster_mon { label="9 · Monitoring"; style="rounded,dashed"; color="#7f8c8d";
+    logs  [label="logs JSON\npredictions.jsonl"]; evid [label="EvidentlyAI\ndrift features + prédictions"];
+    pg    [label="Pushgateway"]; prom [label="Prometheus\n+ règles d'alerte"]; graf [label="Grafana\ndashboard"];
+    am    [label="Alertmanager\n→ webhook"];
+  }
+
+  data -> dvc [label="dvc add/push"]; inc -> prefect [label="ingestion"]; prefect -> dvc;
+  git -> gha [label="push / PR"]; dvc -> val -> pre -> train -> eval; pre -> cv;
+  train -> mlflow [label="runs"]; cv -> mlflow; eval -> mlflow [label="ONNX, eval_*"];
+  mlflow -> reg [label="register"]; prefect -> val [label="dvc repro", style=dashed]; gha -> val [label="CT", style=dashed];
+  reg -> gha [label="export @champion"]; gha -> dreg [label="build/push\n(tag = SHA)"];
+  dreg -> stg -> prod [label="smoke test\n+ approbation"]; user -> prod [label="photo"];
+  prod -> logs; logs -> evid; prefect -> evid [label="quotidien", style=dashed]; evid -> pg -> prom;
+  prod -> prom [label="/metrics"]; prom -> graf; prom -> am; am -> prod [label="alertes", style=dotted];
+  evid -> prefect [label="drift ⇒ CT", color="#c0392b", fontcolor="#c0392b"];
+  reg -> prod [label="rollback\n/admin/reload", style=dotted, color="#c0392b", fontcolor="#c0392b"];
+}

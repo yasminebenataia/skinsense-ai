@@ -13,13 +13,20 @@ Docs interactives : http://localhost:8000/docs · Santé : http://localhost:8000
 ## Avec Docker + PostgreSQL
 Fusionner `docker-compose.backend.example.yml` dans le `docker-compose.yml` racine, puis `docker compose up --build`.
 
-## Brancher le CNN
-1. Entraîner/exporter le modèle en Keras : `model.save("backend/models/skin_type.keras")`.
-2. Vérifier `CLASS_NAMES` (ordre des classes à l'entraînement) et `PREPROCESS` (rescale ou none) dans `.env`.
-3. Décommenter `tensorflow` dans `requirements.txt` et relancer. `/health` doit afficher `skin_type_model: true`.
-4. (Optionnel) modèle multi-label `models/concerns.keras` : 5 sorties sigmoïdes dans l'ordre
-   imperfections, texture, rougeurs, pigmentation, secheresse.
-Sans modèle, l'API renvoie des résultats simulés (`simulated: true`).
+## Brancher les modèles
+
+Les checkpoints PyTorch/timm produits par `src.models.train` sont déployés depuis
+les alias `Production` de MLflow :
+
+```bash
+python -m src.models.deploy_production --task skin_type
+python -m src.models.deploy_production --task skin_problem
+```
+
+Les fichiers et manifestes sont placés dans `backend/models/`. Le volume est
+monté en lecture seule par Compose. `/health` expose l'identité des modèles et
+les métriques d'inférence ; `/ready` renvoie HTTP 503 tant que les deux modèles
+ne sont pas disponibles.
 
 ## Endpoints
 | Méthode | Route | Rôle |
@@ -37,3 +44,6 @@ Sans modèle, l'API renvoie des résultats simulés (`simulated: true`).
 ```bash
 pytest -q
 ```
+
+Ne pas utiliser les valeurs de développement pour `SECRET_KEY` ou
+`POSTGRES_PASSWORD`. Le fichier Compose exige ces variables explicitement.

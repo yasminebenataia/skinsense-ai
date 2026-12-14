@@ -1,0 +1,31 @@
+[project]
+name = "skinsense-ai"
+version = "1.0.0"
+description = "SkinSense AI — analyse de peau par deep learning et système MLOps de bout en bout"
+requires-python = ">=3.11"
+authors = [{name = "Yasmine Ben Ataia"}, {name = "Amira May"}, {name = "Aziz Wesleti"}]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["notebooks", "src/data/collect_extra_images_ddg.py", "src/data/collect_extra_images_debug.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E402", "B008", "UP007", "B905"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "integration: tests d'intégration (API, pipeline)",
+  "slow: tests longs (entraînement réel en mode smoke)",
+]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning", "ignore::UserWarning"]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["src"]
+omit = ["src/data/collect_extra_images_*.py", "src/models/log_existing.py"]

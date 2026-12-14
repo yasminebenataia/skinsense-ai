@@ -1,0 +1,18 @@
+# Surcharges appliquées par `python scripts/apply_params_override.py configs/params.ci.yaml`
+# en CI / démo locale : données synthétiques, pas de poids pré-entraînés, entraînement éclair.
+train:
+  pretrained: false
+  smoke: true
+  smoke_limit_per_class: 20
+  smoke_epochs: 8
+archs:
+  skin_type: [simple_cnn, mobilenetv3_large_100]
+  skin_problem: [simple_cnn, mobilenetv3_large_100]
+cv:
+  folds: 3
+  archs: [simple_cnn]
+quality:
+  min_f1: 0.0
+  max_latency_ms: 5000
+monitoring:
+  min_samples: 10

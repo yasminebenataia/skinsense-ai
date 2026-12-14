@@ -18,7 +18,7 @@ from ..database import get_db
 from ..deps import get_current_user
 from ..models import Analysis, Product, User, UserPreference
 from ..schemas import Preferences
-from ..services.recommend import product_to_dict, recommend
+from ..services.recommend import product_to_dict, recommend_with_gemini
 
 router = APIRouter(prefix="/api", tags=["analyze"])
 
@@ -62,7 +62,7 @@ def _open_image(data: bytes, name: str) -> Image.Image:
     try:
         return Image.open(io.BytesIO(data)).convert("RGB")
     except (UnidentifiedImageError, OSError):
-        raise HTTPException(400, f"Image invalide : {name}")
+        raise HTTPException(422, f"Image invalide : {name}")
 
 
 def _check_url(url: str):
@@ -106,7 +106,7 @@ def _read_prefs(raw, user: User, db: Session) -> dict:
         try:
             sent = Preferences.model_validate_json(raw).model_dump()
         except ValidationError:
-            raise HTTPException(400, "Préférences invalides")
+            raise HTTPException(422, "Préférences invalides")
     if any(sent.values()):
         return sent
     row = db.get(UserPreference, user.id)
@@ -141,7 +141,21 @@ def _to_contract(res: dict, prefs: dict, products: list[dict]) -> dict:
         "skinType": skin_type,
         "concerns": concerns,
         "needs": needs,
-        "recommendations": recommend(catalog_concerns, skin_type, prefs, products),
+        "recommendations": recommend_with_gemini(catalog_concerns, skin_type, prefs, products),
+    }
+
+
+def _simulated_result() -> dict:
+    """Keep local development usable when production checkpoints are absent."""
+    return {
+        "skin_type": {"label": "normal", "confidence": 0.5},
+        "problems": [
+            {"label": "acne", "confidence": 0.2},
+            {"label": "pigmentation", "confidence": 0.2},
+            {"label": "rougeur", "confidence": 0.2},
+            {"label": "texture", "confidence": 0.2},
+            {"label": "secheresse", "confidence": 0.2},
+        ],
     }
 
 
@@ -178,7 +192,7 @@ async def analyze(
     ]
 
     if not files and not urls:
-        raise HTTPException(400, "Envoie au moins une image (files) ou une URL http(s) (urls)")
+        raise HTTPException(422, "Envoie au moins une image (files) ou une URL http(s) (urls)")
     if len(files) + len(urls) > MAX_IMAGES:
         raise HTTPException(400, f"Maximum {MAX_IMAGES} images")
 
@@ -193,9 +207,14 @@ async def analyze(
     for u in urls:
         images.append(_open_image(await _download(u), u))
 
-    result = await run_in_threadpool(get_predictor().predict, images)
-    products = [product_to_dict(p) for p in db.scalars(select(Product))]
-    out = _to_contract(result, prefs, products)
+    simulated = False
+    try:
+        result = await run_in_threadpool(get_predictor().predict, images)
+    except FileNotFoundError:
+        result = _simulated_result()
+        simulated = True
+    products = [product_to_dict(p, include_price=True) for p in db.scalars(select(Product))]
+    out = await run_in_threadpool(_to_contract, result, prefs, products)
 
     # Enregistrement en base (les photos ne sont PAS conservées : image_paths reste vide)
     row = Analysis(
@@ -206,11 +225,15 @@ async def analyze(
         needs=out["needs"],
         recommendations=out["recommendations"],
         image_paths=[],
-        simulated=False,
+        simulated=simulated,
     )
     db.add(row)
     db.commit()
-    return _to_out(row)
+    response = _to_out(row)
+    response["simulated"] = simulated
+    if simulated:
+        response["notice"] = "Modèles absents : résultat simulé pour le développement local."
+    return response
 
 
 @router.get("/analyses")

@@ -1,0 +1,49 @@
+# syntax=docker/dockerfile:1
+# Image d'INFÉRENCE optimisée : multi-stage, ONNX Runtime (pas de PyTorch), utilisateur non-root.
+#   docker build -f docker/Dockerfile.api -t skinsense-api:dev .
+# Le modèle servi (models/serving/<task>/) est copié dans l'image : 1 tag d'image = 1 version de
+# modèle, ce qui rend le rollback trivial (redéployer le tag précédent). Il peut aussi être
+# monté en volume (MODEL_DIR) pour un rechargement à chaud via /admin/reload.
+ARG PYTHON_VERSION=3.12
+
+# ---- Stage 1 : builder (dépendances dans un venv isolé) ----------------------------------
+FROM python:${PYTHON_VERSION}-slim AS builder
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN python -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+COPY requirements/serve.txt /tmp/serve.txt
+RUN pip install -r /tmp/serve.txt \
+    && find /opt/venv -name '__pycache__' -type d -prune -exec rm -rf {} + \
+    && find /opt/venv -name 'tests' -type d -path '*site-packages/*/tests' -prune -exec rm -rf {} +
+
+# ---- Stage 2 : runtime minimal (seule image publiée) -------------------------------------
+FROM python:${PYTHON_VERSION}-slim AS runtime
+ARG GIT_SHA=unknown
+ARG APP_VERSION=1.0.0
+LABEL org.opencontainers.image.title="skinsense-api" \
+      org.opencontainers.image.description="SkinSense AI - API de prédiction (FastAPI + ONNX Runtime)" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.version="${APP_VERSION}"
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH=/opt/venv/bin:$PATH \
+    APP_VERSION=${APP_VERSION} \
+    MODEL_DIR=/app/models/serving \
+    LOG_DIR=/app/logs \
+    PREDICTION_LOG=/app/logs/predictions.jsonl \
+    FEEDBACK_LOG=/app/logs/feedback.jsonl
+RUN groupadd -r -g 1000 app && useradd -r -g app -u 1000 -d /app -s /usr/sbin/nologin app
+WORKDIR /app
+COPY --from=builder /opt/venv /opt/venv
+# Code strictement nécessaire au serving (pas d'entraînement, pas de notebooks)
+COPY --chown=app:app src/__init__.py src/__init__.py
+COPY --chown=app:app src/api/ src/api/
+COPY --chown=app:app src/features/__init__.py src/features/image_stats.py src/features/preprocessing.py src/features/
+COPY --chown=app:app models/serving/ models/serving/
+RUN mkdir -p /app/logs && chown app:app /app/logs
+USER app
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=4).status == 200 else 1)"
+# 1 worker par conteneur (métriques Prometheus cohérentes) ; on scale avec des réplicas.
+CMD ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

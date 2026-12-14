@@ -1,0 +1,28 @@
+# Contexte de build minimal (sinon les Go de données partent au daemon Docker)
+.git
+.github
+.venv/
+venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+notebooks/
+docs/
+logs/
+mlruns/
+mlartifacts/
+*.db
+.env
+.env.*
+# Données et modèles gérés par DVC (on n'exclut que le CACHE de .dvc, pas sa config)
+.dvc/cache
+.dvc/tmp
+data/
+models/*/
+!models/serving/
+models/*.pth
+reports/

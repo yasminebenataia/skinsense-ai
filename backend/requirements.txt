@@ -9,6 +9,7 @@ bcrypt>=4.1
 python-multipart>=0.0.9
 pillow>=10.3
 numpy>=1.26
+google-genai>=1.0
 # --- Modèle CNN (décommenter selon ton framework) ---
 # tensorflow>=2.16
 # --- Tests ---

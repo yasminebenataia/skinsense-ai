@@ -1,40 +1,113 @@
-# Pipeline reproductible : dvc repro  (entraîne les architectures, journalise dans MLflow)
-# NB : data/raw est déjà suivi par data/raw.dvc (dépendance) ; data/processed.dvc reste inchangé.
+# Pipeline reproductible : `dvc repro` (ou `make repro`)
+#   validate -> preprocess -> train -> evaluate     (+ crossval, en parallèle de train)
+# Chaque stage est instancié pour les deux tâches avec `foreach` (validate@skin_type, ...).
+# DVC ne ré-exécute que les stages dont les deps / params ont changé (comparaison avec dvc.lock).
 stages:
-  train_skin_type:
-    cmd: python -m src.models.train --task skin_type --arch all
-    deps:
-      - data/raw
-      - src/data/dataset.py
-      - src/models/architecture.py
-      - src/models/train.py
-      - src/utils/gradcam.py
-    params:
-      - seed
-      - data
-      - train.skin_type
-      - archs.skin_type
-    outs:
-      - reports/splits/skin_type_splits.csv
-    metrics:
-      - reports/skin_type_metrics.json:
-          cache: false
+  validate:
+    foreach:
+      skin_type: {data_dir: data/processed}
+      skin_problem: {data_dir: data/raw/Facial Skin}
+    do:
+      cmd: python -m src.data.validate --task ${key} --data-dir "${item.data_dir}" --output reports/${key}/data_validation.json
+      deps:
+        - ${item.data_dir}
+        - src/data/validate.py
+        - src/data/dataset.py
+      outs:
+        - reports/${key}/data_validation.json:
+            cache: false
 
-  train_skin_problem:
-    cmd: python -m src.models.train --task skin_problem --arch all
-    deps:
-      - data/raw
-      - src/data/dataset.py
-      - src/models/architecture.py
-      - src/models/train.py
-      - src/utils/gradcam.py
-    params:
-      - seed
-      - data
-      - train.skin_problem
-      - archs.skin_problem
-    outs:
-      - reports/splits/skin_problem_splits.csv
-    metrics:
-      - reports/skin_problem_metrics.json:
-          cache: false
+  preprocess:
+    foreach:
+      skin_type: {data_dir: data/processed}
+      skin_problem: {data_dir: data/raw/Facial Skin}
+    do:
+      cmd: python -m src.features.preprocess --task ${key}
+      deps:
+        - ${item.data_dir}
+        - reports/${key}/data_validation.json
+        - src/data/dataset.py
+        - src/features/preprocess.py
+        - src/features/image_stats.py
+      params:
+        - seed
+        - data
+      outs:
+        - data/splits/${key}.csv
+        - data/reference/${key}_features.csv
+      metrics:
+        - reports/${key}/preprocess.json:
+            cache: false
+
+  train:
+    foreach: [skin_type, skin_problem]
+    do:
+      cmd: python -m src.models.train --task ${item} --arch all
+      deps:
+        - data/splits/${item}.csv
+        - src/data/dataset.py
+        - src/models/architecture.py
+        - src/models/train.py
+        - src/utils/gradcam.py
+      params:
+        - seed
+        - data.batch_size
+        - train.pretrained
+        - train.smoke
+        - train.smoke_limit_per_class
+        - train.smoke_epochs
+        - train.${item}
+        - archs.${item}
+      outs:
+        - models/${item}/model.pth
+        - models/${item}/train_summary.json:
+            cache: false
+      metrics:
+        - reports/${item}/train_metrics.json:
+            cache: false
+      plots:
+        - reports/${item}/comparison.csv:
+            cache: false
+            x: arch
+            y: val_f1_best
+            template: bar_horizontal
+
+  crossval:
+    foreach: [skin_type, skin_problem]
+    do:
+      cmd: python -m src.models.cross_validate --task ${item}
+      deps:
+        - data/splits/${item}.csv
+        - src/models/cross_validate.py
+        - src/models/architecture.py
+      params:
+        - seed
+        - cv
+        - train.pretrained
+        - archs.${item}
+      metrics:
+        - reports/${item}/cv_metrics.json:
+            cache: false
+
+  evaluate:
+    foreach: [skin_type, skin_problem]
+    do:
+      cmd: python -m src.models.evaluate --task ${item}
+      deps:
+        - models/${item}/model.pth
+        - data/splits/${item}.csv
+        - src/models/evaluate.py
+        - src/features/image_stats.py
+      params:
+        - evaluate
+      outs:
+        - models/${item}/model.onnx
+        - models/${item}/model_meta.json:
+            cache: false
+        - reports/${item}/reference_predictions.csv
+      metrics:
+        - reports/${item}/eval_metrics.json:
+            cache: false
+      plots:
+        - reports/${item}/confusion_matrix.png:
+            cache: false

@@ -1,0 +1,41 @@
+# Déploiements Prefect avec WORK POOL + WORKER (infrastructure dédiée).
+#   prefect work-pool create --type process skinsense-pool     # ou --type docker
+#   prefect deploy --all                                       # enregistre les deployments ci-dessous
+#   prefect worker start --pool skinsense-pool                 # exécute les runs planifiés
+# Variante simple sans worker : python -m src.pipelines.serve
+name: skinsense-ai
+prefect-version: 3.9.8
+
+pull:
+  - prefect.deployments.steps.set_working_directory:
+      directory: "{{ $SKINSENSE_HOME }}"
+
+deployments:
+  - name: daily-drift-check
+    entrypoint: src/pipelines/flows.py:drift_monitoring_flow
+    tags: [monitoring]
+    schedules:
+      - cron: "0 2 * * *"
+        timezone: Africa/Tunis
+    work_pool: {name: skinsense-pool}
+
+  - name: ct-new-data
+    entrypoint: src/pipelines/flows.py:continuous_training_flow
+    parameters: {min_new_images: 20}
+    tags: [ct]
+    schedules:
+      - interval: 21600
+    work_pool: {name: skinsense-pool}
+
+  - name: weekly-retraining
+    entrypoint: src/pipelines/flows.py:training_flow
+    tags: [training]
+    schedules:
+      - cron: "0 3 * * 1"
+        timezone: Africa/Tunis
+    work_pool: {name: skinsense-pool}
+
+  - name: manual-ingestion
+    entrypoint: src/pipelines/flows.py:ingestion_flow
+    tags: [data]
+    work_pool: {name: skinsense-pool}

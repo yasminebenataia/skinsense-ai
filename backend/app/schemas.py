@@ -63,7 +63,6 @@ class RecommendationOut(BaseModel):
     name: str
     category: str
     texture: str
-    price: float
     score: float
     reasons: list[str]
     description: str

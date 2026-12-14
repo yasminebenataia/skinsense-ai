@@ -1,0 +1,19 @@
+{
+  "task": "skin_type",
+  "root": "data/processed/skinTypeFinale",
+  "classes": [
+    "dry",
+    "normal",
+    "oily"
+  ],
+  "counts": {
+    "dry": 145,
+    "normal": 185,
+    "oily": 198
+  },
+  "total": 528,
+  "unreadable": [],
+  "invalid_dimensions": [],
+  "unexpected_files": [],
+  "valid": true
+}

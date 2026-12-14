@@ -1,0 +1,16 @@
+{
+  "test_accuracy": 0.9752747252747253,
+  "test_f1_macro": 0.9694771241830066,
+  "test_precision_macro": 0.9622764717701426,
+  "test_recall_macro": 0.9787102572744635,
+  "test_mean_confidence": 0.9909966588020325,
+  "onnx_max_abs_logit_error": 5.817413330078125e-05,
+  "onnx_prediction_agreement": 1.0,
+  "onnx_accuracy": 0.9752747252747253,
+  "latency_ms_onnx_cpu": 5.644119099997624,
+  "n_test": 364,
+  "test_f1_acne": 0.9852941176470589,
+  "test_f1_pigmentation": 0.9764705882352941,
+  "test_f1_rougeur": 0.9466666666666667,
+  "onnx_parity_ok": true
+}

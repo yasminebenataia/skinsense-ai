@@ -1,0 +1,24 @@
+{
+  "task": "skin_problem",
+  "root": "data/raw/Facial Skin",
+  "classes": [
+    "acne",
+    "pigmentation",
+    "rougeur"
+  ],
+  "counts": {
+    "acne": 1622,
+    "pigmentation": 599,
+    "rougeur": 600
+  },
+  "total": 2821,
+  "unreadable": [],
+  "invalid_dimensions": [],
+  "unexpected_files": [
+    "data/raw/Facial Skin/acn\u00e9/metadata.jsonl",
+    "data/raw/Facial Skin/acn\u00e9/metadata_acne3.jsonl",
+    "data/raw/Facial Skin/acn\u00e9/main.py",
+    "data/raw/Facial Skin/pigmentation/_classes.csv"
+  ],
+  "valid": true
+}

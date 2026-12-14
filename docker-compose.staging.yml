@@ -1,0 +1,12 @@
+# Surcharge STAGING : image du registry (tag immuable), modèle @challenger, port 8001.
+#   IMAGE_TAG=<sha> docker compose -p skinsense-staging -f docker-compose.yml -f docker-compose.staging.yml up -d api
+services:
+  api:
+    image: ${REGISTRY:-localhost:5001}/skinsense-api:${IMAGE_TAG:-staging}
+    build: !reset null
+    env_file: !override [configs/environments/staging.env]
+    environment:
+      APP_ENV: staging
+    volumes: !override
+      - api_logs:/app/logs          # le modèle est celui embarqué dans l'image (immuable)
+    ports: !override ["8001:8000"]

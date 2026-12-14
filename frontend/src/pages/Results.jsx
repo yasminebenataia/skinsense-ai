@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Heart, ChevronDown, RotateCcw, SlidersHorizontal, CheckCircle2, Info, Droplet, Banknote } from "lucide-react";
+import { Heart, ChevronDown, RotateCcw, SlidersHorizontal, CheckCircle2, Info, Droplet } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useAnalysis } from "../context/AnalysisContext";
 import { loadFavorites, fetchFavorites, toggleFavorite } from "../services/favorites";
@@ -23,7 +23,6 @@ function ProductCard({ p, rank, isFav, onFav }) {
           <h3>{p.name}</h3>
           <div className="meta">
             <span><Droplet size={14} /> {TEXTURE_LABEL[p.texture] || p.texture}</span>
-            <span><Banknote size={14} /> {p.price} TND</span>
           </div>
         </div>
         <Ring value={p.score} size={74} stroke={7} />

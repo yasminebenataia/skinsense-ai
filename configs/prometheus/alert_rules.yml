@@ -1,0 +1,73 @@
+groups:
+  - name: skinsense-service
+    rules:
+      - alert: SkinSenseAPIDown
+        expr: up{job="skinsense-api"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "L'API SkinSense ne répond plus"
+          description: "Prometheus n'arrive plus à scraper {{ $labels.instance }} depuis 1 min. Runbook : docs/deployment_guide.md#rollback"
+
+      - alert: ModelsNotReady
+        expr: skinsense_models_ready == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Modèles non chargés (/ready = 503)"
+          description: "Vérifier MODEL_DIR et le dernier export du Registry ; rollback possible."
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(skinsense_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(skinsense_http_requests_total[5m])), 1e-9) > 0.05
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Taux d'erreurs 5xx > 5 %"
+          description: "{{ $value | humanizePercentage }} des requêtes échouent."
+
+      - alert: HighPredictionLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(skinsense_http_request_duration_seconds_bucket{route=~"/predict.*"}[5m]))) > 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Latence p95 de /predict > 1 s"
+          description: "p95 = {{ $value | humanizeDuration }}"
+
+  - name: skinsense-model
+    rules:
+      - alert: DataDriftDetected
+        expr: max by (task) (skinsense_drift_detected) == 1
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: "Drift détecté sur {{ $labels.task }}"
+          description: "Part de features en drift : voir skinsense_drift_share. Le flow Prefect drift-monitoring déclenche le réentraînement (CT)."
+
+      - alert: LowConfidenceSpike
+        expr: |
+          sum by (task) (rate(skinsense_low_confidence_total[15m]))
+            / clamp_min(sum by (task) (rate(skinsense_predictions_total[15m])), 1e-9) > 0.4
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Plus de 40 % de prédictions incertaines ({{ $labels.task }})"
+          description: "Signe possible de concept/data drift ou d'images hors distribution."
+
+      - alert: LiveAccuracyDrop
+        expr: skinsense_live_accuracy < 0.6
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Accuracy sur retours étiquetés < 60 % ({{ $labels.task }})"
+          description: "Comparer au champion précédent ; rollback via `make rollback-model TASK={{ $labels.task }}`."
+
+      - alert: DriftCheckStale
+        expr: time() - max by (task) (skinsense_drift_last_run_timestamp) > 2 * 86400
+        for: 10m
+        labels: {severity: info}
+        annotations:
+          summary: "Aucun calcul de drift depuis 48 h ({{ $labels.task }})"
+          description: "Le deployment Prefect daily-drift-check ne tourne plus ?"

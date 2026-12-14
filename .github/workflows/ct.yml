@@ -1,0 +1,106 @@
+# CT (Continuous Training) : réentraînement automatique
+#   - nouvelles données : push modifiant un fichier .dvc de données ;
+#   - dégradation des métriques / drift : repository_dispatch `retrain` envoyé par le flow Prefect
+#     drift-monitoring (ou par un webhook d'alerte) ;
+#   - périodique : chaque lundi ; - manuel : workflow_dispatch.
+# Étapes : dvc pull -> dvc repro -> Registry (@challenger) -> model gate (@champion) -> PR avec
+# dvc.lock + métriques -> la fusion déclenche le CD.
+name: CT
+
+on:
+  push:
+    branches: [main]
+    paths: ["data/**.dvc", "params.yaml"]
+  repository_dispatch:
+    types: [retrain]
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      tasks:
+        description: "Tâches à réentraîner"
+        default: "skin_type skin_problem"
+      synthetic:
+        description: "Données synthétiques (démo sans remote DVC)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ct
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+  MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+  MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.DVC_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.DVC_SECRET_ACCESS_KEY }}
+  MLFLOW_DISABLE_TELEMETRY: "true"
+  MIN_MODEL_F1: ${{ vars.MIN_MODEL_F1 || '0.70' }}
+
+jobs:
+  retrain:
+    runs-on: ${{ vars.TRAIN_RUNNER || 'ubuntu-latest' }}   # runner self-hosted GPU recommandé
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: requirements/*.txt}
+      - run: pip install -r requirements/torch-cpu.txt && pip install -r requirements/dev.txt
+      - name: Raison du déclenchement
+        run: |
+          echo "event=${{ github.event_name }} reason=${{ github.event.client_payload.reason || 'n/a' }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Données (DVC remote) ou jeu synthétique
+        id: data
+        run: |
+          if [ "${{ inputs.synthetic }}" != "true" ] && [ -n "$AWS_ACCESS_KEY_ID" ] && dvc pull; then
+            echo "mode=real" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=synthetic" >> "$GITHUB_OUTPUT"
+            python -m src.data.synthetic --out /tmp/synth --per-class 30
+            mkdir -p data/processed "data/raw/Facial Skin"
+            cp -r /tmp/synth/skin_type data/processed/ && cp -r /tmp/synth/skin_problem "data/raw/Facial Skin/"
+            python scripts/apply_params_override.py configs/params.ci.yaml
+            echo "MIN_MODEL_F1=0.0" >> "$GITHUB_ENV"
+          fi
+      - name: MLflow local si aucun serveur n'est configuré
+        if: env.MLFLOW_TRACKING_URI == ''
+        run: echo "MLFLOW_TRACKING_URI=sqlite:///mlflow.db" >> "$GITHUB_ENV"
+      - name: Pipeline (dvc repro)
+        run: dvc repro
+      - name: Registry + model gate
+        id: gate
+        run: |
+          set +e
+          for t in ${{ inputs.tasks || 'skin_type skin_problem' }}; do
+            python -m src.models.registry register --task $t || exit 1
+            python -m src.models.registry promote --task $t; echo "promote_$t=$?" >> "$GITHUB_OUTPUT"
+          done
+      - name: Résumé
+        run: |
+          echo "### Métriques" >> "$GITHUB_STEP_SUMMARY"
+          dvc metrics show --md >> "$GITHUB_STEP_SUMMARY"
+      - name: Push des artefacts DVC
+        if: steps.data.outputs.mode == 'real'
+        run: dvc push
+      - name: Pull request avec le nouveau dvc.lock (déclenche CI puis CD à la fusion)
+        if: steps.data.outputs.mode == 'real'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: ct/retrain-${{ github.run_id }}
+          title: "CT : réentraînement automatique (${{ github.event_name }})"
+          commit-message: "ct: dvc repro + nouvelles métriques"
+          body: "Réentraînement déclenché par `${{ github.event_name }}`. Voir le résumé du run pour les métriques et la décision du model gate."
+          add-paths: |
+            dvc.lock
+            reports/*/train_metrics.json
+            reports/*/eval_metrics.json
+            reports/*/cv_metrics.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ct-reports
+          path: reports/

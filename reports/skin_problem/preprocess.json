@@ -1,0 +1,40 @@
+{
+  "task": "skin_problem",
+  "n_raw": 2821,
+  "n_unreadable": 0,
+  "n_removed": 398,
+  "n_kept": 2423,
+  "deduplicate": true,
+  "dedup_threshold": 2,
+  "group_threshold": null,
+  "counts": {
+    "train": {
+      "acne": 963,
+      "pigmentation": 403,
+      "rougeur": 330
+    },
+    "val": {
+      "acne": 206,
+      "pigmentation": 86,
+      "rougeur": 71
+    },
+    "test": {
+      "acne": 207,
+      "pigmentation": 86,
+      "rougeur": 71
+    }
+  },
+  "reference_rows": 1696,
+  "reference_feature_means": {
+    "brightness": 0.4295,
+    "contrast": 0.2084,
+    "saturation": 0.3741,
+    "sharpness": 194.1604,
+    "r_mean": 0.5255,
+    "g_mean": 0.3988,
+    "b_mean": 0.3355,
+    "width": 812.4528,
+    "height": 812.4528,
+    "aspect_ratio": 1.0
+  }
+}

@@ -1,0 +1,11 @@
+# Serveur MLflow (tracking + Model Registry) : backend PostgreSQL, artefacts servis par le serveur.
+FROM python:3.12-slim
+ENV PIP_NO_CACHE_DIR=1 MLFLOW_DISABLE_TELEMETRY=true DO_NOT_TRACK=true
+RUN pip install mlflow==3.18.1 psycopg2-binary==2.9.13 boto3==1.44.23 \
+    && useradd -r -u 1000 -d /mlflow mlflow && mkdir -p /mlflow/artifacts && chown -R mlflow /mlflow
+USER mlflow
+WORKDIR /mlflow
+EXPOSE 5000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=4)"
+CMD ["sh", "-c", "mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri ${MLFLOW_BACKEND_STORE_URI} --artifacts-destination ${MLFLOW_ARTIFACTS_DESTINATION:-/mlflow/artifacts} --serve-artifacts --allowed-hosts '*'"]

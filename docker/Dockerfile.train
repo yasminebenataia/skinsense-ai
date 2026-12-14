@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1
+# Image d'ENTRAÎNEMENT / pipeline : DVC + MLflow + Prefect + PyTorch.
+#   CPU : docker build -f docker/Dockerfile.train -t skinsense-train:cpu .
+#   GPU : docker build -f docker/Dockerfile.train \
+#           --build-arg BASE_IMAGE=pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime \
+#           --build-arg TORCH_REQUIREMENTS=requirements/none.txt -t skinsense-train:gpu .
+#   Exécution : docker run --rm -v $(pwd):/app -e MLFLOW_TRACKING_URI=http://mlflow:5000 skinsense-train:cpu
+ARG BASE_IMAGE=python:3.12-slim
+FROM ${BASE_IMAGE}
+ARG TORCH_REQUIREMENTS=requirements/torch-cpu.txt
+LABEL org.opencontainers.image.title="skinsense-train"
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONHASHSEED=42 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    MPLBACKEND=Agg \
+    MLFLOW_DISABLE_TELEMETRY=true \
+    DO_NOT_TRACK=true
+# git : requis par DVC (et pour tracer le commit dans MLflow) ; libgomp1 : OpenMP (torch/sklearn)
+RUN apt-get update && apt-get install -y --no-install-recommends git libgomp1 curl \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+# Dépendances AVANT le code : le layer pip est réutilisé tant que les requirements ne changent pas
+COPY requirements/ requirements/
+RUN pip install -r ${TORCH_REQUIREMENTS} && pip install -r requirements/train.txt
+COPY docker/train-entrypoint.sh /usr/local/bin/train-entrypoint.sh
+RUN chmod +x /usr/local/bin/train-entrypoint.sh
+COPY . .
+ENTRYPOINT ["/usr/local/bin/train-entrypoint.sh"]
+CMD ["dvc", "repro"]

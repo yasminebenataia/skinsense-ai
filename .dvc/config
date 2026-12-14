@@ -1,4 +1,8 @@
 [core]
-    remote = storage
-['remote "storage"']
+    remote = local
+    autostage = true
+['remote "local"']
     url = ../../skinsense-dvc-storage
+['remote "minio"']
+    url = s3://skinsense-dvc
+    endpointurl = http://localhost:9000

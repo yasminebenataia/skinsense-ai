@@ -217,6 +217,81 @@ def _group_split(frame: pd.DataFrame, groups: np.ndarray, seed: int):
             frame[folds >= train_end + n_eval])
 
 
+def build_splits(task: str, data_dir: str | None = None, deduplicate: bool | None = None,
+                 dedup_threshold: int = 2, group_threshold: int | None = None,
+                 limit_per_class: int | None = None, seed: int = SEED) -> tuple[pd.DataFrame, dict]:
+    """Collecte, nettoie (illisibles + quasi-doublons) et découpe ~70/15/15 de façon déterministe.
+
+    Retourne un DataFrame [path, label, y, split] et des statistiques de préparation.
+    C'est la SEULE fonction qui décide du découpage : le stage DVC `preprocess` l'écrit dans
+    data/splits/<task>.csv et l'entraînement/évaluation relisent ce fichier (pas de re-split).
+    """
+    if task not in TASKS:
+        raise ValueError(f"Tâche inconnue: {task}")
+    seed_everything(seed)
+    classes = TASKS[task]["classes"]
+    frame = _collect_frame(task, data_dir, limit_per_class)
+    n_raw = len(frame)
+    frame = frame[frame["path"].map(_is_readable)].reset_index(drop=True)
+    n_unreadable = n_raw - len(frame)
+    do_dedup = (task == "skin_type") if deduplicate is None else bool(deduplicate)
+    if do_dedup:
+        frame = remove_near_duplicates(frame, dedup_threshold)
+    n_removed = n_raw - len(frame)
+    frame["y"] = frame["label"].map({c: i for i, c in enumerate(classes)})
+
+    if group_threshold is not None:
+        groups = near_duplicate_groups(frame, group_threshold)
+        train_df, val_df, test_df = _group_split(frame, groups, seed)
+    else:
+        train_df, tmp_df = train_test_split(frame, test_size=0.30, stratify=frame["y"], random_state=seed)
+        val_df, test_df = train_test_split(tmp_df, test_size=0.50, stratify=tmp_df["y"], random_state=seed)
+
+    splits = pd.concat([
+        train_df.assign(split="train"), val_df.assign(split="val"), test_df.assign(split="test")
+    ]).reset_index(drop=True)
+    stats = {
+        "task": task, "n_raw": n_raw, "n_unreadable": n_unreadable, "n_removed": n_removed,
+        "n_kept": len(splits), "deduplicate": do_dedup, "dedup_threshold": dedup_threshold,
+        "group_threshold": group_threshold,
+        "counts": {s: splits[splits["split"] == s]["label"].value_counts().reindex(classes, fill_value=0)
+                   .astype(int).to_dict() for s in ("train", "val", "test")},
+    }
+    return splits, stats
+
+
+def make_loaders(task: str, splits: pd.DataFrame, batch_size: int = 32, num_workers: int = 0,
+                 augment: bool | None = None) -> dict:
+    """DataLoaders train/val/test à partir d'un DataFrame de splits (colonnes path, label, split)."""
+    classes = TASKS[task]["classes"]
+    frames = {s: splits[splits["split"] == s].reset_index(drop=True) for s in ("train", "val", "test")}
+    train_tf, eval_tf = make_transforms(task, TASKS[task]["img_size"], augment)
+    pin = torch.cuda.is_available()
+    kw = dict(batch_size=batch_size, num_workers=num_workers, pin_memory=pin)
+    return {
+        "train": DataLoader(SkinImageDataset(frames["train"], classes, train_tf), shuffle=True, **kw),
+        "val": DataLoader(SkinImageDataset(frames["val"], classes, eval_tf), shuffle=False, **kw),
+        "test": DataLoader(SkinImageDataset(frames["test"], classes, eval_tf), shuffle=False, **kw),
+        "frames": frames,
+        "classes": classes, "img_size": TASKS[task]["img_size"],
+        "mean": TASKS[task]["mean"], "std": TASKS[task]["std"],
+    }
+
+
+def read_splits(splits_csv: str | Path, limit_per_class: int | None = None, seed: int = SEED) -> pd.DataFrame:
+    """Relit data/splits/<task>.csv ; limit_per_class sert au mode smoke (sous-échantillon stratifié)."""
+    splits = pd.read_csv(splits_csv)
+    missing = [p for p in splits["path"].head(50) if not Path(p).is_file()]
+    if missing:
+        raise FileNotFoundError(f"Images du fichier de splits introuvables (ex. {missing[0]}). "
+                                "Relance `dvc repro preprocess` ou `dvc pull`.")
+    if limit_per_class:
+        splits = (splits.groupby(["split", "label"], group_keys=False)
+                  .apply(lambda g: g.sample(min(len(g), limit_per_class), random_state=seed))
+                  .reset_index(drop=True))
+    return splits
+
+
 def load_datasets(task: str, data_dir: str | None = None, batch_size: int = 32,
                   num_workers: int = 0, output_dir: str = "artifacts",
                   deduplicate: bool | None = None, dedup_threshold: int = 2,
@@ -226,41 +301,12 @@ def load_datasets(task: str, data_dir: str | None = None, batch_size: int = 32,
 
     deduplicate : None = comportement historique (skin_type uniquement) ; True/False = forcé.
     group_threshold : si défini, split par GROUPES de quasi-doublons (anti-fuite renforcé).
+    (API historique conservée : build_splits + make_loaders.)
     """
-    if task not in TASKS:
-        raise ValueError(f"Tâche inconnue: {task}")
-    seed_everything(SEED)
-    classes = TASKS[task]["classes"]
-    frame = _collect_frame(task, data_dir, limit_per_class)
-    n_raw = len(frame)
-    frame = frame[frame["path"].map(_is_readable)].reset_index(drop=True)
-    do_dedup = (task == "skin_type") if deduplicate is None else bool(deduplicate)
-    if do_dedup:
-        frame = remove_near_duplicates(frame, dedup_threshold)
-    n_removed = n_raw - len(frame)
-    frame["y"] = frame["label"].map({c: i for i, c in enumerate(classes)})
-
-    if group_threshold is not None:
-        groups = near_duplicate_groups(frame, group_threshold)
-        train_df, val_df, test_df = _group_split(frame, groups, SEED)
-    else:
-        train_df, tmp_df = train_test_split(frame, test_size=0.30, stratify=frame["y"], random_state=SEED)
-        val_df, test_df = train_test_split(tmp_df, test_size=0.50, stratify=tmp_df["y"], random_state=SEED)
-
+    splits, stats = build_splits(task, data_dir, deduplicate, dedup_threshold, group_threshold,
+                                 limit_per_class)
     os.makedirs(output_dir, exist_ok=True)
-    pd.concat([
-        train_df.assign(split="train"), val_df.assign(split="val"), test_df.assign(split="test")
-    ]).to_csv(Path(output_dir) / f"{task}_splits.csv", index=False)
-
-    train_tf, eval_tf = make_transforms(task, TASKS[task]["img_size"], augment)
-    pin = torch.cuda.is_available()
-    kw = dict(batch_size=batch_size, num_workers=num_workers, pin_memory=pin)
-    return {
-        "train": DataLoader(SkinImageDataset(train_df, classes, train_tf), shuffle=True, **kw),
-        "val": DataLoader(SkinImageDataset(val_df, classes, eval_tf), shuffle=False, **kw),
-        "test": DataLoader(SkinImageDataset(test_df, classes, eval_tf), shuffle=False, **kw),
-        "frames": {"train": train_df, "val": val_df, "test": test_df},
-        "classes": classes, "img_size": TASKS[task]["img_size"],
-        "mean": TASKS[task]["mean"], "std": TASKS[task]["std"],
-        "n_raw": n_raw, "n_removed": n_removed,
-    }
+    splits.to_csv(Path(output_dir) / f"{task}_splits.csv", index=False)
+    out = make_loaders(task, splits, batch_size, num_workers, augment)
+    out.update(n_raw=stats["n_raw"], n_removed=stats["n_removed"])
+    return out

@@ -10,6 +10,7 @@ from .database import Base, SessionLocal, engine
 from .routers import analyze, auth, preferences, products, profile
 from .services.avatar import AVATAR_DIR
 from .services.inference import models_status
+from .services.metrics import snapshot
 from .services.seed import seed_products
 
 log = logging.getLogger("skinsense")
@@ -66,8 +67,19 @@ app.mount(
 def health():
     return {
         "status": "ok",
-        "models": models_status()
+        "models": models_status(),
+        "metrics": snapshot(),
     }
+
+
+@app.get("/ready", tags=["système"])
+def ready():
+    models = models_status()
+    ready = bool(models["skin_type_file"] and models["skin_problem_file"])
+    if not ready:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=503, detail={"status": "not_ready", "models": models})
+    return {"status": "ready", "models": models}
 
 
 @app.get("/test", tags=["système"])

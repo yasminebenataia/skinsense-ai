@@ -1,0 +1,40 @@
+{
+  "task": "skin_type",
+  "n_raw": 528,
+  "n_unreadable": 0,
+  "n_removed": 50,
+  "n_kept": 478,
+  "deduplicate": true,
+  "dedup_threshold": 2,
+  "group_threshold": null,
+  "counts": {
+    "train": {
+      "dry": 89,
+      "normal": 124,
+      "oily": 121
+    },
+    "val": {
+      "dry": 19,
+      "normal": 27,
+      "oily": 26
+    },
+    "test": {
+      "dry": 19,
+      "normal": 27,
+      "oily": 26
+    }
+  },
+  "reference_rows": 334,
+  "reference_feature_means": {
+    "brightness": 0.5922,
+    "contrast": 0.1764,
+    "saturation": 0.3286,
+    "sharpness": 292.3926,
+    "r_mean": 0.6954,
+    "g_mean": 0.5585,
+    "b_mean": 0.4948,
+    "width": 977.5599,
+    "height": 826.3862,
+    "aspect_ratio": 1.3004
+  }
+}

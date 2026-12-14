@@ -1,0 +1,19 @@
+# Surcharge PRODUCTION : image promue depuis staging (même digest), modèle @champion,
+# limites de ressources, redémarrage automatique, jeton admin obligatoire.
+#   IMAGE_TAG=<sha> docker compose -p skinsense-prod -f docker-compose.yml -f docker-compose.prod.yml up -d api
+services:
+  api:
+    image: ${REGISTRY:-localhost:5001}/skinsense-api:${IMAGE_TAG:-prod}
+    build: !reset null
+    env_file: !override [configs/environments/prod.env]
+    environment:
+      APP_ENV: prod
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN est obligatoire en production}
+    volumes: !override
+      - api_logs:/app/logs
+    ports: !override ["8000:8000"]
+    deploy:
+      resources:
+        limits: {cpus: "2", memory: 1G}
+        reservations: {memory: 256M}
+    restart: always

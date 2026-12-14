@@ -1,20 +1,26 @@
-# Paramètres des entraînements (lus par src/models/train.py et suivis par DVC)
+# Paramètres des expériences (suivis par DVC : `dvc params diff`, et journalisés dans MLflow).
+# Ce fichier décrit l'EXPÉRIENCE. Ce qui dépend de l'ENVIRONNEMENT (URI MLflow, seuils de prod…)
+# se surcharge par variables d'environnement (voir configs/environments/*.env).
 seed: 42
 
 data:
-  # Dossiers contenant les sous-dossiers de classes (à adapter à ta machine, ou utiliser --data-dir)
+  # Dossiers contenant les sous-dossiers de classes (recherche jusqu'à 2 niveaux).
   dirs:
-    skin_type: data/raw/skin_type
-    skin_problem: data/raw/skin_problem
+    skin_type: data/processed
+    skin_problem: data/raw/Facial Skin
   batch_size: 32
-  num_workers: 0          # 0 = sûr sous Windows ; 2 ou 4 sur Kaggle / Linux
+  num_workers: 0          # 0 = sûr sous Windows ; 2 ou 4 sur Linux
   deduplicate:
     skin_type: true       # comme le notebook 02
-    skin_problem: true    # NOUVEAU : le notebook 03 ne dédoublonnait pas
+    skin_problem: true
   dedup_threshold: 2      # distance dHash <= 2 bits : quasi-identiques
   group_threshold: null   # ex. 8 : split par groupes de quasi-doublons (anti-fuite renforcé)
 
 train:
+  pretrained: true        # poids ImageNet (false = hors-ligne / CI)
+  smoke: false            # true = sous-échantillon + quelques epochs (tests du pipeline)
+  smoke_limit_per_class: 12
+  smoke_epochs: 3
   skin_type:              # recette du notebook 02
     epochs_head: 3
     epochs_ft: 20
@@ -28,7 +34,7 @@ train:
     drop_rate: 0.3
     augment: true
     tta: true
-  skin_problem:           # recette du notebook 03 + augmentation (NOUVEAU)
+  skin_problem:           # recette du notebook 03 + augmentation
     epochs_head: 0
     epochs_ft: 20
     lr_head: 1.0e-4
@@ -47,6 +53,33 @@ archs:
   skin_type: [simple_cnn, mobilenetv3_large_100, efficientnet_b0, resnet50, convnext_tiny]
   skin_problem: [simple_cnn, mobilenetv3_large_100, efficientnet_b0, efficientnet_b2, convnext_tiny]
 
+# Validation croisée stratifiée (linear probe sur backbones gelés, train+val uniquement)
+cv:
+  folds: 5
+  C: 1.0
+  max_images_per_class: null
+  archs: null             # null = mêmes architectures que `archs`
+
+evaluate:
+  onnx_opset: 17
+  onnx_atol: 1.0e-3       # écart max toléré entre logits PyTorch et ONNX Runtime
+
 mlflow:
-  tracking_uri: sqlite:///mlflow.db
+  tracking_uri: sqlite:///mlflow.db   # surchargé par MLFLOW_TRACKING_URI (ex. http://mlflow:5000)
   experiment_prefix: skinsense
+
+registry:
+  staging_alias: challenger           # servi en staging
+  production_alias: champion          # servi en production
+  min_gain: 0.0                       # le candidat doit faire >= champion + min_gain (non-régression)
+
+# Release gates (surchargés par MIN_MODEL_F1 / MAX_MODEL_LATENCY_MS en CI)
+quality:
+  min_f1: 0.70
+  max_latency_ms: 1000
+
+monitoring:
+  reference_max_rows: 2000
+  drift_share_threshold: 0.3          # drift si >= 30 % des colonnes ont dérivé
+  min_samples: 30                     # pas de verdict sous ce nombre de prédictions
+  low_confidence: 0.5                 # confiance max < 0.5 -> prédiction « incertaine »

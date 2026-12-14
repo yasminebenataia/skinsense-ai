@@ -46,9 +46,15 @@ def test_analyze_flow(client):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["skinType"]["id"] in {"oily", "normal", "dry"} and d["skinType"]["label"]
-    assert len(d["concerns"]) == 5 and d["simulated"] is True and d["notice"]
+    assert 1 <= len(d["concerns"]) <= 5
+    assert isinstance(d["simulated"], bool)
+    if d["simulated"]:
+        assert d["notice"]
     recs = d["recommendations"]
-    assert recs and recs == sorted(recs, key=lambda x: -x["score"])
+    assert isinstance(recs, list)
+    assert recs
+    assert recs == sorted(recs, key=lambda x: -x["score"])
+    assert all("price" not in p for p in recs)
     assert all("Parfum" not in p["ingredients"] for p in recs)  # ingrédient à éviter filtré
     # déterministe : mêmes photos -> même résultat
     r2 = client.post("/api/analyze", files=files, data={"preferences": prefs}, headers=h).json()
@@ -76,7 +82,9 @@ def test_isolation_and_favorites(client):
     ok = [("files", ("x.jpg", _jpeg(), "image/jpeg"))]
     aid = client.post("/api/analyze", files=ok, headers=h1).json()["id"]
     assert client.get(f"/api/analyses/{aid}", headers=h2).status_code == 404  # pas d'accès croisé
-    assert client.post("/api/favorites/p1", headers=h1).json() == ["p1"]
-    assert client.post("/api/favorites/p1", headers=h1).json() == []
+    products = client.get("/api/products").json()
+    assert len(products) > 0
+    product_id = products[0]["id"]
+    assert client.post(f"/api/favorites/{product_id}", headers=h1).json() == [product_id]
+    assert client.post(f"/api/favorites/{product_id}", headers=h1).json() == []
     assert client.post("/api/favorites/zzz", headers=h1).status_code == 404
-    assert len(client.get("/api/products").json()) == 8
